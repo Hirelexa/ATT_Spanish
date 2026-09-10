@@ -1605,34 +1605,7 @@ export function computeAvailableDatesForTrip(trip: MotTrip, targetYear?: number)
 }
 
 export async function fetchMotTrips(): Promise<MotTripListItem[]> {
-  let list: MotTripListItem[] = [];
-  try {
-    const rows = await apiFetch<MotTripListItem[]>(
-      "/mot/public/trips",
-      undefined,
-      WE_TRAVEL_API_ROOT_URL,
-    );
-    if (rows && rows.length > 0) {
-      list = rows.map((r) => ({
-        ...r,
-        hero_image: r.hero_image ? fixImageUrl(r.hero_image) : r.hero_image,
-        gallery: (r.gallery ?? []).map((u) => fixImageUrl(u)),
-      }));
-    }
-  } catch (error) {
-    console.warn("[fetchMotTrips] failed:", error);
-  }
-
-  const existingSlugs = new Set(list.map((m) => normalizeMotSlug(m.slug)));
-  for (const def of DEFAULT_MOT_TRIPS) {
-    const cleanDefSlug = normalizeMotSlug(def.slug);
-    if (!existingSlugs.has(cleanDefSlug)) {
-      list.push(def);
-      existingSlugs.add(cleanDefSlug);
-    }
-  }
-
-  return list;
+  return DEFAULT_MOT_TRIPS;
 }
 
 export async function fetchMotTripDetail(slug: string): Promise<MotTrip | undefined> {

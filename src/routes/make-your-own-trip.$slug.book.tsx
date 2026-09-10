@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements, CardElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { PageFrame } from "@/components/site/PageFrame";
 import { MotCalendarPicker } from "@/components/site/MotCalendarPicker";
 import { getToken, getUser } from "@/lib/auth";
 import {
-  fetchMotTripDetail,
+  fetchMotTrip,
   fetchMotAvailableDates,
   computeAvailableDatesForTrip,
   searchMotHotels,
@@ -31,7 +31,7 @@ export const Route = createFileRoute("/make-your-own-trip/$slug/book")({
   staleTime: 0,
   gcTime: 0,
   loader: async ({ params }) => {
-    const trip = await fetchMotTripDetail(params.slug);
+    const trip = await fetchMotTrip(params.slug);
     if (!trip) throw notFound();
     const currentYear = new Date().getFullYear();
     const dates = await fetchMotAvailableDates(params.slug, currentYear).catch(() => null);
@@ -72,20 +72,7 @@ type Traveller = {
 };
 
 function money(n: number, ccy: string) {
-  const symbol = ccy === "USD" ? "$" : "€";
-  return `${symbol}${Number(n || 0).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-const FIELD =
-  "border-2 border-[var(--ink)] bg-[var(--paper)] px-3 py-2 text-sm font-mono focus:outline-none focus:border-[var(--coral)]";
-
-function Row({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="flex justify-between border-b border-[var(--ink)]/20 py-1.5">
-      <span className="text-[var(--ink)]/70">{k}</span>
-      <span className="font-bold">{v}</span>
-    </div>
-  );
+  return `${ccy} ${Number(n || 0).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function BookPage() {
@@ -102,6 +89,7 @@ function BookInner() {
     availableDates: string[];
   };
   const navigate = useNavigate();
+  const router = useRouter();
   const stripe = useStripe();
   const elements = useElements();
   const currentUser = getUser();
@@ -122,9 +110,17 @@ function BookInner() {
   const [durationAdjust, setDurationAdjust] = useState(0);
   const perNightRate = trip.extra_night_land_price_per_person ?? 0;
 
-  const [travellers, setTravellers] = useState<Traveller[]>(
-    Array.from({ length: trip.min_pax || 2 }, () => ({ first_name: "", last_name: "" })),
-  );
+  const [travellers, setTravellers] = useState<Traveller[]>(() => {
+    const list: Traveller[] = Array.from({ length: trip.min_pax || 2 }, () => ({ first_name: "", last_name: "" }));
+    if (currentUser) {
+      list[0] = {
+        first_name: currentUser.first_name ?? "",
+        last_name: currentUser.last_name ?? "",
+        email: currentUser.email ?? "",
+      };
+    }
+    return list;
+  });
   const [buyer, setBuyer] = useState({
     name: currentUser
       ? `${currentUser.first_name ?? ""} ${currentUser.last_name ?? ""}`.trim()
@@ -188,7 +184,7 @@ function BookInner() {
     const raw = `${trip.destination || ""} ${trip.country || ""}`.trim();
     if (!raw) return;
     const tokens = raw
-      .split(/[,/&]|\by\b/i)
+      .split(/[,/&]|y/i)
       .map((t) => t.trim())
       .filter((t) => t.length >= 2);
     const tries = tokens.length ? tokens : [raw];
@@ -301,7 +297,7 @@ function BookInner() {
         setQuote(q);
       } catch (e) {
         setQuote(null);
-        setQuoteError(e instanceof Error ? e.message : "No se pudo calcular el precio de este viaje.");
+        setQuoteError(e instanceof Error ? e.message : "No se pudo calcular el precio del viaje.");
       }
     }, 350);
     return () => {
@@ -360,8 +356,8 @@ function BookInner() {
         !flightDepart
           ? "Selecciona una fecha de salida."
           : !from
-            ? "Introduce un aeropuerto de origen válido (ciudad o código IATA)."
-            : "Introduce un aeropuerto de destino válido (ciudad o código IATA).",
+            ? "Introduce un aeropuerto de origen válido (ciudad o código de 3 letras)."
+            : "Introduce un aeropuerto de destino válido (ciudad o código de 3 letras).",
       );
       return;
     }
@@ -407,7 +403,16 @@ function BookInner() {
         numPax <= trip.max_pax &&
         (packages.length === 0 || !!packageId)
       );
-    if (step === 1) return travellers.every((t) => t.first_name.trim() && t.last_name.trim());
+    if (step === 1) {
+      const bName = (buyer.name.trim() || `${travellers[0]?.first_name || ""} ${travellers[0]?.last_name || ""}`).trim();
+      const bEmail = (buyer.email.trim() || travellers[0]?.email?.trim() || "").trim();
+      return (
+        bName.length >= 2 &&
+        bEmail.length >= 3 &&
+        bEmail.includes("@") &&
+        travellers.every((t, i) => (t.first_name.trim().length >= 1 || (i === 0 && !!bName)) && (t.last_name.trim().length >= 1 || (i === 0 && !!bName)))
+      );
+    }
     if (step === 2) return trip.city_nights.every((c) => selectedHotels[c.city]);
     if (step === 4 && flightMode === "arrange") {
       const fromOk = !!(flightFrom?.iata || flightFromDraft.trim());
@@ -433,7 +438,7 @@ function BookInner() {
         flightPax.adult_residents ? ` (${flightPax.adult_residents} residente)` : ""
       }`,
       flightPax.youths
-        ? `${flightPax.youths} joven${flightPax.youth_residents ? ` (${flightPax.youth_residents} residente)` : ""}`
+        ? `${flightPax.youths} joven${flightPax.youths === 1 ? "" : "es"}${flightPax.youth_residents ? ` (${flightPax.youth_residents} residente)` : ""}`
         : "",
       flightPax.children
         ? `${flightPax.children} niño${flightPax.children === 1 ? "" : "s"}${
@@ -450,11 +455,11 @@ function BookInner() {
     const prefs = [
       flightOneWay ? "solo ida" : "ida y vuelta",
       flightDirectOnly ? "solo vuelos directos" : "",
-      flightLowCost ? "low-cost permitido" : "servicio completo preferido",
+      flightLowCost ? "low-cost OK" : "preferencia aerolínea regular",
     ].filter(Boolean);
 
     const lines = [
-      "SOLICITUD DE VUELO — gestionar manualmente",
+      "SOLICITUD DE VUELOS — gestionar manualmente",
       `Ruta: ${from || "—"} → ${to || "—"}`,
       `Salida: ${flightDepart || "—"}`,
       flightOneWay ? "" : `Regreso: ${flightReturn || "—"}`,
@@ -471,17 +476,39 @@ function BookInner() {
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const effectiveBuyerName = (
+        buyer.name.trim() ||
+        `${travellers[0]?.first_name || ""} ${travellers[0]?.last_name || ""}`.trim()
+      ).trim();
+      const effectiveBuyerEmail = (
+        buyer.email.trim() ||
+        travellers[0]?.email?.trim() ||
+        currentUser?.email ||
+        ""
+      ).trim();
+
+      if (effectiveBuyerName.length < 2) {
+        throw new Error("Por favor, introduce el nombre completo (mínimo 2 caracteres) del viajero principal en el paso de Viajeros.");
+      }
+      if (!effectiveBuyerEmail || !effectiveBuyerEmail.includes("@")) {
+        throw new Error("Por favor, introduce un correo electrónico válido para el viajero principal en el paso de Viajeros.");
+      }
+
+      const nameParts = effectiveBuyerName.split(" ");
+      const fallbackFirst = nameParts[0] || "Traveler";
+      const fallbackLast = nameParts.slice(1).join(" ") || "Lead";
+
       const booking = await createMotBooking({
         quote_id: quote.quote_id,
-        buyer_name: buyer.name,
-        buyer_email: buyer.email,
-        buyer_phone: buyer.phone || undefined,
-        passengers: travellers.map((t) => ({
-          first_name: t.first_name,
-          last_name: t.last_name,
-          email: t.email || undefined,
-          phone: t.phone || undefined,
-          passport_number: t.passport_number || undefined,
+        buyer_name: effectiveBuyerName,
+        buyer_email: effectiveBuyerEmail,
+        buyer_phone: buyer.phone?.trim() || travellers[0]?.phone?.trim() || undefined,
+        passengers: travellers.map((t, idx) => ({
+          first_name: t.first_name.trim() || (idx === 0 ? fallbackFirst : `Guest ${idx + 1}`),
+          last_name: t.last_name.trim() || (idx === 0 ? fallbackLast : "Traveler"),
+          email: t.email?.trim() || (idx === 0 ? effectiveBuyerEmail : undefined),
+          phone: t.phone?.trim() || (idx === 0 ? buyer.phone?.trim() || undefined : undefined),
+          passport_number: t.passport_number?.trim() || undefined,
         })),
         flight_notes: composeFlightNotes(),
         flight_mode: flightMode,
@@ -492,11 +519,11 @@ function BookInner() {
       });
 
       if (paymentMethod === "card" && booking.client_secret) {
-        if (!stripe || !elements) throw new Error("Formulario de pago no disponible.");
+        if (!stripe || !elements) throw new Error("El formulario de pago no está listo.");
         const card = elements.getElement(CardElement);
-        if (!card) throw new Error("Datos de la tarjeta incompletos.");
+        if (!card) throw new Error("Faltan los datos de la tarjeta.");
         const { error, paymentIntent } = await stripe.confirmCardPayment(booking.client_secret, {
-          payment_method: { card, billing_details: { name: buyer.name, email: buyer.email } },
+          payment_method: { card, billing_details: { name: effectiveBuyerName, email: effectiveBuyerEmail } },
         });
         if (error) throw new Error(error.message ?? "Error en el pago con tarjeta.");
         if (paymentIntent?.status === "succeeded") {
@@ -520,14 +547,14 @@ function BookInner() {
     return (
       <PageFrame showBackButton={false} backButtonFallback="/make-your-own-trip">
         <div className="max-w-2xl mx-auto px-6 py-16 md:py-20 font-mono text-center">
-          <h1 className="text-4xl md:text-5xl font-bold uppercase mb-4">Muchas Gracias</h1>
+          <h1 className="text-4xl md:text-5xl font-bold uppercase mb-4">Muchas gracias</h1>
           <p className="text-base text-[var(--ink)]/70 mb-8">
-            Tu solicitud de Viaje a Medida <strong>{result.reference}</strong> ha sido recibida.
+            Tu solicitud de Make Your Own Trip <strong>{result.reference}</strong> ha sido recibida con éxito.
           </p>
           <div className="border-2 border-[var(--ink)] shadow-[5px_5px_0_0_var(--ink)] p-6 text-left text-base space-y-2">
-            <Row k="Gran total" v={money(result.grand_total, result.currency)} />
+            <Row k="Total general" v={money(result.grand_total, result.currency)} />
             <Row k="Pagado ahora" v={money(paidNow, result.currency)} />
-            <Row k="Saldo pendiente" v={money(result.pending_balance, result.currency)} />
+            <Row k="Saldo restante" v={money(result.pending_balance, result.currency)} />
           </div>
           {result.schedule.length > 0 && (
             <div className="mt-6 text-left text-base border-2 border-[var(--ink)] shadow-[5px_5px_0_0_var(--ink)] p-6">
@@ -550,7 +577,7 @@ function BookInner() {
             className="mt-10 border-2 border-[var(--ink)] px-8 py-4 text-base uppercase font-bold tracking-[0.16em] shadow-[4px_4px_0_0_var(--ink)] hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[2px_2px_0_0_var(--ink)] transition-all"
             onClick={() => navigate({ to: "/make-your-own-trip" })}
           >
-            Volver a viajes
+            Volver a los viajes
           </button>
         </div>
       </PageFrame>
@@ -563,6 +590,7 @@ function BookInner() {
         <div className="min-w-0 lg:flex-1">
           <h1 className="text-3xl md:text-4xl font-bold uppercase mb-8">Configura tu viaje</h1>
 
+          {/* stepper */}
           <ol className="flex flex-wrap gap-2.5 mb-10 text-sm md:text-base uppercase font-bold">
             {STEPS.map((s, i) => (
               <li
@@ -600,7 +628,7 @@ function BookInner() {
                         <div className="flex items-center justify-between gap-3">
                           <span className="text-base font-bold uppercase">{p.name}</span>
                           <span className="text-base font-bold text-[var(--coral)]">
-                            {money(p.price, p.currency ?? trip.currency)} / pers
+                            {money(p.price, p.currency ?? trip.currency)} por persona
                           </span>
                         </div>
                         {p.description && (
@@ -612,6 +640,7 @@ function BookInner() {
                 </div>
               )}
 
+              {/* Payment option — Full payment or Deposit per person */}
               <div className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)]">
                 <label className="block text-base font-bold uppercase mb-3">Opción de pago</label>
                 <div className="grid sm:grid-cols-2 gap-3">
@@ -627,9 +656,9 @@ function BookInner() {
                     <div className="text-base font-bold uppercase">Depósito por persona</div>
                     <div className="text-sm text-[var(--ink)]/60 mt-1">
                       {depositPerPerson > 0
-                        ? `${money(depositPerPerson, trip.currency)} por pers ahora`
+                        ? `${money(depositPerPerson, trip.currency)} por persona ahora`
                         : "Paga un depósito ahora"}
-                      , resto según calendario.
+                      , y el resto según el calendario de pagos.
                     </div>
                   </button>
                   <button
@@ -643,7 +672,7 @@ function BookInner() {
                   >
                     <div className="text-base font-bold uppercase">Pago completo</div>
                     <div className="text-sm text-[var(--ink)]/60 mt-1">
-                      Paga el 100% del viaje ahora — nada pendiente después.
+                      Paga el 100% del viaje ahora — sin pagos pendientes.
                     </div>
                   </button>
                 </div>
@@ -661,9 +690,9 @@ function BookInner() {
                     Ampliar o reducir el viaje
                   </label>
                   <p className="text-sm text-[var(--ink)]/60 mb-3">
-                    Hasta {flexNights} noche{flexNights > 1 ? "s" : ""}
+                    Hasta {flexNights} noche{flexNights > 1 ? "s" : ""} más o menos
                     {perNightRate > 0
-                      ? ` · ${money(perNightRate, trip.currency)} por noche por persona`
+                      ? ` · ${money(perNightRate, trip.currency)} por noche y persona`
                       : ""}
                     .
                   </p>
@@ -746,7 +775,7 @@ function BookInner() {
                   />
                   Noche adicional antes del viaje
                   {trip.pre_night_price_per_person
-                    ? ` (+${money(trip.pre_night_price_per_person, trip.currency)} por pers)`
+                    ? ` (+${money(trip.pre_night_price_per_person, trip.currency)} por persona)`
                     : ""}
                 </label>
                 {wantsPreNight && (
@@ -765,19 +794,44 @@ function BookInner() {
             <div className="space-y-5">
               <div className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)] space-y-3">
                 <h3 className="text-base font-bold uppercase tracking-[0.12em]">
-                  Viajero principal / comprador
+                  Viajero principal / Comprador
                 </h3>
                 <div className="grid sm:grid-cols-3 gap-3">
                   <input
-                    placeholder="Nombre completo"
+                    placeholder="Nombre completo *"
                     value={buyer.name}
-                    onChange={(e) => setBuyer({ ...buyer, name: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBuyer((b) => ({ ...b, name: val }));
+                      if (val.trim()) {
+                        const parts = val.trim().split(" ");
+                        const first = parts[0] || "";
+                        const last = parts.slice(1).join(" ") || "";
+                        setTravellers((prev) => {
+                          const next = [...prev];
+                          if (next.length > 0) {
+                            next[0] = { ...next[0], first_name: next[0].first_name || first, last_name: next[0].last_name || last };
+                          }
+                          return next;
+                        });
+                      }
+                    }}
                     className={FIELD}
                   />
                   <input
-                    placeholder="Correo electrónico"
+                    placeholder="Correo electrónico *"
                     value={buyer.email}
-                    onChange={(e) => setBuyer({ ...buyer, email: e.target.value })}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setBuyer((b) => ({ ...b, email: val }));
+                      setTravellers((prev) => {
+                        const next = [...prev];
+                        if (next.length > 0 && !next[0].email) {
+                          next[0] = { ...next[0], email: val };
+                        }
+                        return next;
+                      });
+                    }}
                     className={FIELD}
                   />
                   <input
@@ -788,37 +842,38 @@ function BookInner() {
                   />
                 </div>
               </div>
-
               {travellers.map((t, i) => (
                 <div
                   key={i}
-                  className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)] space-y-3"
+                  className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)] grid sm:grid-cols-2 gap-3"
                 >
-                  <h3 className="text-base font-bold uppercase tracking-[0.12em]">
+                  <div className="sm:col-span-2 text-base font-bold uppercase tracking-[0.12em]">
                     Viajero {i + 1}
-                  </h3>
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <input
-                      placeholder="Nombre"
-                      value={t.first_name}
-                      onChange={(e) => {
-                        const next = [...travellers];
-                        next[i].first_name = e.target.value;
-                        setTravellers(next);
-                      }}
-                      className={FIELD}
-                    />
-                    <input
-                      placeholder="Apellidos"
-                      value={t.last_name}
-                      onChange={(e) => {
-                        const next = [...travellers];
-                        next[i].last_name = e.target.value;
-                        setTravellers(next);
-                      }}
-                      className={FIELD}
-                    />
                   </div>
+                  <input
+                    placeholder="Nombre"
+                    value={t.first_name}
+                    onChange={(e) => updTrav(i, { first_name: e.target.value })}
+                    className={FIELD}
+                  />
+                  <input
+                    placeholder="Apellidos"
+                    value={t.last_name}
+                    onChange={(e) => updTrav(i, { last_name: e.target.value })}
+                    className={FIELD}
+                  />
+                  <input
+                    placeholder="Correo electrónico (opcional)"
+                    value={t.email ?? ""}
+                    onChange={(e) => updTrav(i, { email: e.target.value })}
+                    className={FIELD}
+                  />
+                  <input
+                    placeholder="Pasaporte / DNI (opcional)"
+                    value={t.passport_number ?? ""}
+                    onChange={(e) => updTrav(i, { passport_number: e.target.value })}
+                    className={FIELD}
+                  />
                 </div>
               ))}
             </div>
@@ -826,338 +881,875 @@ function BookInner() {
 
           {step === 2 && (
             <div className="space-y-6">
-              {trip.city_nights.map((c) => {
-                const selected = selectedHotels[c.city];
-                const list = hotelResults[c.city] ?? [];
-                const loading = hotelLoading === c.city;
-                const cityNights = nightsByCity[c.city] ?? c.nights;
-
-                return (
-                  <div
-                    key={c.city}
-                    className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)] space-y-4"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="text-base font-bold uppercase">{c.city}</h3>
-                        <p className="text-xs text-[var(--ink)]/60">
-                          {cityNights} noche{cityNights === 1 ? "" : "s"}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => loadHotels(c.city)}
-                        disabled={loading}
-                        className="border-2 border-[var(--ink)] px-4 py-2 text-xs uppercase font-bold tracking-[0.12em] bg-[var(--paleblue)]"
-                      >
-                        {loading ? "Buscando..." : list.length ? "Actualizar" : "Buscar hoteles"}
-                      </button>
-                    </div>
-
-                    {selected && (
-                      <div className="border-2 border-[var(--coral)] p-3 bg-[var(--paleblue)] flex items-center justify-between text-xs">
-                        <div>
-                          <span className="font-bold uppercase">{selected.name}</span>
-                          <span className="text-[var(--ink)]/60 ml-2">
-                            {money(selected.price_per_night * cityNights, trip.currency)} total
-                          </span>
-                        </div>
+              {trip.city_nights.map((c) => (
+                <div
+                  key={c.city}
+                  className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)]"
+                >
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-base font-bold uppercase">
+                      {c.city} · {c.nights} noche{c.nights > 1 ? "s" : ""}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => loadHotels(c.city)}
+                      className="text-base underline font-bold"
+                      disabled={hotelLoading === c.city}
+                    >
+                      {hotelLoading === c.city
+                        ? "Buscando…"
+                        : hotelResults[c.city]
+                          ? "Actualizar"
+                          : "Buscar hoteles"}
+                    </button>
+                  </div>
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {(hotelResults[c.city] ?? []).map((h) => {
+                      const sel = selectedHotels[c.city]?.hotel_id === h.hotel_id;
+                      return (
                         <button
                           type="button"
-                          onClick={() =>
-                            setSelectedHotels((p) => {
-                              const n = { ...p };
-                              delete n[c.city];
-                              return n;
-                            })
-                          }
-                          className="font-bold uppercase text-[var(--coral)]"
+                          key={h.hotel_id}
+                          onClick={() => setSelectedHotels((p) => ({ ...p, [c.city]: h }))}
+                          className={`text-left border-2 p-4 text-base ${sel ? "border-[var(--coral)] bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)]" : "border-[var(--ink)]/40"}`}
                         >
-                          Cambiar
-                        </button>
-                      </div>
-                    )}
-
-                    {list.length > 0 && !selected && (
-                      <div className="grid sm:grid-cols-2 gap-3 pt-2">
-                        {list.map((h) => (
-                          <div
-                            key={h.hotel_id}
-                            className="border border-[var(--ink)]/40 p-3 flex flex-col justify-between"
-                          >
-                            <div>
-                              <div className="font-bold text-sm uppercase">{h.name}</div>
-                              <div className="text-xs text-[var(--ink)]/60 mt-1">
-                                {money(h.price_per_night, trip.currency)} / noche
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedHotels((p) => ({ ...p, [c.city]: h }))}
-                              className="mt-3 border-2 border-[var(--ink)] px-3 py-1 text-xs uppercase font-bold bg-[var(--coral)] text-white"
-                            >
-                              Seleccionar
-                            </button>
+                          <div className="font-bold">{h.name}</div>
+                          <div className="text-[var(--ink)]/60 mt-1">
+                            {h.stars ? `${h.stars}★ · ` : ""}
+                            {money(h.price_per_night, h.currency ?? trip.currency)}/noche
                           </div>
-                        ))}
-                      </div>
+                          <div className="text-[var(--ink)]/60">
+                            {money(h.price_per_night * c.nights, h.currency ?? trip.currency)} total
+                          </div>
+                        </button>
+                      );
+                    })}
+                    {!hotelResults[c.city] && (
+                      <p className="text-base text-[var(--ink)]/50 col-span-full">
+                        Haz clic en "Buscar hoteles" para ver las opciones disponibles.
+                      </p>
                     )}
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </div>
           )}
 
           {step === 3 && (
             <div className="space-y-4">
-              {trip.addons.map((a) => {
-                const qty = addonQty[a.id] ?? 0;
-                return (
-                  <div
-                    key={a.id}
-                    className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)] flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="font-bold uppercase text-base">{a.title}</div>
-                      {a.description && (
-                        <div className="text-xs text-[var(--ink)]/60 mt-1">{a.description}</div>
-                      )}
-                      <div className="text-sm font-bold text-[var(--coral)] mt-2">
-                        {money(a.price, a.currency || trip.currency)}
-                      </div>
+              {trip.addons.length === 0 && (
+                <p className="text-base text-[var(--ink)]/60">No hay extras para este viaje.</p>
+              )}
+              {trip.addons.map((a) => (
+                <div
+                  key={a.id}
+                  className="border-2 border-[var(--ink)] p-4 shadow-[4px_4px_0_0_var(--ink)] flex items-start justify-between gap-4"
+                >
+                  <div className="min-w-0">
+                    <div className="text-base font-bold uppercase">{a.title}</div>
+                    <div className="text-base text-[var(--ink)]/60 mt-1">
+                      {money(a.price, a.currency)}{" "}
+                      <span className="text-[var(--ink)]/45">
+                        /{a.pricing_type.replace("PER_", "").toLowerCase() === "pax" ? "persona" : a.pricing_type.replace("PER_", "").toLowerCase()}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAddonQty((p) => ({ ...p, [a.id]: Math.max(0, (p[a.id] ?? 0) - 1) }))
-                        }
-                        className="w-8 h-8 border-2 border-[var(--ink)] text-base font-bold"
-                      >
-                        −
-                      </button>
-                      <span className="font-bold text-base min-w-[2rem] text-center">{qty}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAddonQty((p) => ({
-                            ...p,
-                            [a.id]: Math.min(a.max_quantity || 99, (p[a.id] ?? 0) + 1),
-                          }))
-                        }
-                        className="w-8 h-8 border-2 border-[var(--ink)] text-base font-bold"
-                      >
-                        +
-                      </button>
-                    </div>
+                    {a.description && (
+                      <div className="text-base text-[var(--ink)]/55 mt-1">{a.description}</div>
+                    )}
                   </div>
-                );
-              })}
+                  <label className="shrink-0 text-xs uppercase font-bold text-[var(--ink)]/60 text-right">
+                    Cant.
+                    <select
+                      value={addonQty[a.id] ?? 0}
+                      onChange={(e) =>
+                        setAddonQty((p) => ({ ...p, [a.id]: Number(e.target.value) }))
+                      }
+                      className={FIELD + " block mt-1 w-20"}
+                    >
+                      {Array.from({ length: (a.max_quantity ?? 10) + 1 }, (_, n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              ))}
             </div>
           )}
 
           {step === 4 && (
-            <div className="space-y-6">
-              <div className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)] space-y-3">
-                <label className="block text-base font-bold uppercase">Gestión de vuelos</label>
-                <div className="grid sm:grid-cols-3 gap-3">
-                  {(["own", "recommended", "arrange"] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setFlightMode(m)}
-                      className={`p-3 text-left border-2 uppercase font-bold text-xs ${
-                        flightMode === m
-                          ? "border-[var(--coral)] bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)]"
-                          : "border-[var(--ink)]/40"
-                      }`}
-                    >
-                      {m === "own"
-                        ? "Reservaré mis propios vuelos"
-                        : m === "recommended"
-                          ? "Buscar y elegir vuelos"
-                          : "Gestionar por nuestro equipo"}
-                    </button>
-                  ))}
-                </div>
+            <div className="space-y-4">
+              <div className="space-y-3">
+                {(
+                  [
+                    ["own", "Gestiono mis propios vuelos", "Omite este paso y continúa."],
+                    [
+                      "recommended",
+                      "Seleccionar de vuelos recomendados",
+                      `Tarifas en tiempo real para tus fechas. Se aplica una tarifa de gestión de ${money(
+                        trip.flight_service_fee ?? 80,
+                        trip.currency,
+                      )} + ${trip.flight_card_fee_percent ?? 2.5}% de comisión de tarjeta para vuelos gestionados con nosotros.`,
+                    ],
+                    [
+                      "arrange",
+                      "Por favor, gestionad mis vuelos",
+                      "Indícanos tus preferencias y nuestro equipo te enviará opciones personalizadas.",
+                    ],
+                  ] as const
+                ).map(([mode, title, desc]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => {
+                      setFlightMode(mode);
+                      if (mode !== "recommended") {
+                        setSelectedFlight(null);
+                        setFlightSearch(null);
+                      }
+                    }}
+                    className={`w-full text-left border-2 p-4 ${
+                      flightMode === mode
+                        ? "border-[var(--coral)] bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)]"
+                        : "border-[var(--ink)]/40"
+                    }`}
+                  >
+                    <div className="text-base font-bold uppercase">{title}</div>
+                    <div className="text-sm text-[var(--ink)]/60 mt-1">{desc}</div>
+                  </button>
+                ))}
               </div>
 
-              {flightMode === "arrange" && (
-                <div className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)] space-y-4">
-                  <h3 className="text-base font-bold uppercase">Datos del vuelo deseado</h3>
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <input
-                      placeholder="Origen (Ciudad o IATA)"
-                      value={flightFromDraft}
-                      onChange={(e) => setFlightFromDraft(e.target.value)}
-                      className={FIELD}
-                    />
-                    <input
-                      placeholder="Destino (Ciudad o IATA)"
-                      value={flightToDraft}
-                      onChange={(e) => setFlightToDraft(e.target.value)}
-                      className={FIELD}
-                    />
-                  </div>
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <input
-                      type="date"
-                      value={flightDepart}
-                      onChange={(e) => setFlightDepart(e.target.value)}
-                      className={FIELD}
-                    />
-                    {!flightOneWay && (
-                      <input
-                        type="date"
-                        value={flightReturn}
-                        onChange={(e) => setFlightReturn(e.target.value)}
-                        className={FIELD}
+              {flightNeeded && (
+                <div className="border-2 border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)]">
+                  <div className="p-5 space-y-5">
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      <AirportPicker
+                        label="Origen"
+                        value={flightFrom}
+                        onChange={setFlightFrom}
+                        onDraft={setFlightFromDraft}
+                        placeholder="Ciudad o código de 3 letras"
                       />
+                      <AirportPicker
+                        label={`Destino — ${trip.destination ?? trip.country ?? "destino"}`}
+                        value={flightTo}
+                        onChange={setFlightTo}
+                        onDraft={setFlightToDraft}
+                        placeholder="Aeropuerto de destino"
+                      />
+                      <div>
+                        <label className="block text-xs font-bold uppercase mb-1 text-[var(--ink)]/70">
+                          Fecha de salida
+                        </label>
+                        <input
+                          type="date"
+                          value={flightDepart}
+                          onChange={(e) => setFlightDepart(e.target.value)}
+                          className={FIELD + " w-full"}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold uppercase mb-1 text-[var(--ink)]/70">
+                          Fecha de regreso
+                        </label>
+                        <input
+                          type="date"
+                          value={flightReturn}
+                          disabled={flightOneWay}
+                          onChange={(e) => setFlightReturn(e.target.value)}
+                          className={FIELD + " w-full disabled:opacity-40"}
+                        />
+                      </div>
+                    </div>
+
+                    {/* passengers */}
+                    <div>
+                      <div className="text-xs font-bold uppercase mb-2 tracking-[0.12em] text-[var(--ink)]/70">
+                        Número de pasajeros
+                      </div>
+                      <div className="grid sm:grid-cols-2 gap-2">
+                        <PaxRow
+                          label="Adultos"
+                          count={flightPax.adults}
+                          residents={flightPax.adult_residents ?? 0}
+                          onCount={(v) => setPax("adults", v)}
+                          onRes={(v) => setPax("adult_residents", v)}
+                          min={1}
+                        />
+                        <PaxRow
+                          label="Jóvenes"
+                          count={flightPax.youths ?? 0}
+                          residents={flightPax.youth_residents ?? 0}
+                          onCount={(v) => setPax("youths", v)}
+                          onRes={(v) => setPax("youth_residents", v)}
+                        />
+                        <PaxRow
+                          label="Niños"
+                          count={flightPax.children ?? 0}
+                          residents={flightPax.child_residents ?? 0}
+                          onCount={(v) => setPax("children", v)}
+                          onRes={(v) => setPax("child_residents", v)}
+                        />
+                        <PaxRow
+                          label="Bebés"
+                          count={flightPax.infants ?? 0}
+                          residents={flightPax.infant_residents ?? 0}
+                          onCount={(v) => setPax("infants", v)}
+                          onRes={(v) => setPax("infant_residents", v)}
+                        />
+                      </div>
+                      <p className="text-[11px] text-[var(--ink)]/45 mt-1">
+                        Los descuentos de residente se verifican durante la reserva y solo aplican en rutas subvencionadas (Canarias, Baleares, Ceuta y Melilla).
+                      </p>
+                    </div>
+
+                    {/* characteristics + rates */}
+                    <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold uppercase">
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className="w-4 h-4"
+                          checked={flightOneWay}
+                          onChange={(e) => setFlightOneWay(e.target.checked)}
+                        />
+                        Solo ida
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className="w-4 h-4"
+                          checked={flightDirectOnly}
+                          onChange={(e) => setFlightDirectOnly(e.target.checked)}
+                        />
+                        Solo vuelos directos
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className="w-4 h-4"
+                          checked={flightLowCost}
+                          onChange={(e) => setFlightLowCost(e.target.checked)}
+                        />
+                        Bajo coste
+                      </label>
+                    </div>
+
+                    {flightMode === "recommended" && (
+                      <button
+                        type="button"
+                        onClick={runFlightSearch}
+                        disabled={flightLoading}
+                        className="bg-[var(--coral)] text-white border-2 border-[var(--ink)] px-6 py-3 text-base uppercase font-bold shadow-[3px_3px_0_0_var(--ink)] disabled:opacity-50"
+                      >
+                        {flightLoading ? "Buscando…" : "Buscar vuelos"}
+                      </button>
+                    )}
+
+                    {flightError && (
+                      <div className="text-sm text-[var(--coral)] font-bold">{flightError}</div>
+                    )}
+
+                    {flightMode === "recommended" && selectedFlight && (
+                      <div className="border-2 border-[var(--ink)]/30 p-3 text-sm">
+                        Vuelo seleccionado {money(
+                          Number(selectedFlight.total_price ?? selectedFlight.price ?? 0),
+                          selectedFlight.currency ?? trip.currency,
+                        )}{" "}
+                        + {money(trip.flight_service_fee ?? 80, trip.currency)} gastos de gestión +{" "}
+                        {trip.flight_card_fee_percent ?? 2.5}% comisión tarjeta (incluido en el resumen).
+                      </div>
+                    )}
+
+                    {/* results */}
+                    {flightMode === "recommended" && flightSearch && !flightLoading && (
+                      <div className="space-y-4 pt-1">
+                        {flightSearch.flights.length > 0 && (
+                          <div className="space-y-2">
+                            <div className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--ink)]/70">
+                              {flightSearch.flights.length} vuelo
+                              {flightSearch.flights.length > 1 ? "s" : ""} disponible{flightSearch.flights.length > 1 ? "s" : ""}
+                            </div>
+                            {flightSearch.flights.map((f) => (
+                              <FlightCard
+                                key={f.offer_id ?? f.flight_ref}
+                                f={f}
+                                ccy={trip.currency}
+                                selected={selectedFlight?.offer_id === f.offer_id}
+                                onSelect={() =>
+                                  setSelectedFlight(
+                                    selectedFlight?.offer_id === f.offer_id ? null : f,
+                                  )
+                                }
+                              />
+                            ))}
+                          </div>
+                        )}
+
+                        {flightSearch.flights.length === 0 &&
+                          flightSearch.alternatives.length > 0 && (
+                            <div className="space-y-2">
+                              <div className="text-sm text-[var(--coral)] font-bold">
+                                No hay vuelos exactos con tus criterios. Opciones alternativas:
+                              </div>
+                              {flightSearch.alternatives.map((f) => (
+                                <FlightCard
+                                  key={f.offer_id ?? f.flight_ref}
+                                  f={f}
+                                  ccy={trip.currency}
+                                  selected={selectedFlight?.offer_id === f.offer_id}
+                                  onSelect={() =>
+                                    setSelectedFlight(
+                                      selectedFlight?.offer_id === f.offer_id ? null : f,
+                                    )
+                                  }
+                                />
+                              ))}
+                            </div>
+                          )}
+
+                        {flightSearch.flights.length === 0 &&
+                          flightSearch.alternatives.length === 0 && (
+                            <div className="border-2 border-[var(--ink)]/30 p-4 text-base text-[var(--ink)]/70">
+                              {flightSearch.message ??
+                                "No hay vuelos disponibles para el criterio seleccionado."}{" "}
+                              Prueba con otras fechas, aeropuertos cercanos o desactiva “Solo vuelos directos”.
+                            </div>
+                          )}
+                      </div>
+                    )}
+
+                    <textarea
+                      rows={2}
+                      placeholder={
+                        flightMode === "arrange"
+                          ? "Indícanos horarios ideales, aeropuertos, aerolíneas preferidas, equipaje necesario…"
+                          : "¿Prefieres que lo gestionemos nosotros? Indícanos horarios y aeropuertos y te enviaremos opciones."
+                      }
+                      value={flightNotes}
+                      onChange={(e) => setFlightNotes(e.target.value)}
+                      className={FIELD + " w-full h-auto py-2"}
+                    />
+                    {flightMode === "arrange" && (
+                      <p className="text-xs text-[var(--ink)]/50">
+                        El vuelo no se cobra ahora — nuestro equipo confirmará las opciones y el precio por separado tras tu reserva.
+                      </p>
                     )}
                   </div>
-                  <textarea
-                    placeholder="Notas o preferencias sobre los vuelos..."
-                    value={flightNotes}
-                    onChange={(e) => setFlightNotes(e.target.value)}
-                    rows={3}
-                    className={FIELD + " w-full"}
-                  />
                 </div>
               )}
             </div>
           )}
 
           {step === 5 && (
-            <div className="border-2 border-[var(--ink)] p-6 shadow-[5px_5px_0_0_var(--ink)] space-y-4">
-              <h2 className="text-2xl font-bold uppercase border-b-2 border-[var(--ink)] pb-3">
-                Resumen de la reserva
-              </h2>
-              {quoteError && <p className="text-sm font-bold text-[var(--coral)]">{quoteError}</p>}
-              {quote && (
-                <div className="space-y-2 text-base">
-                  <Row k="Tarifa terrestre" v={money(quote.breakdown.land, quote.currency)} />
-                  {quote.breakdown.hotels > 0 && (
-                    <Row k="Hoteles" v={money(quote.breakdown.hotels, quote.currency)} />
-                  )}
-                  {quote.breakdown.addons > 0 && (
-                    <Row k="Extras" v={money(quote.breakdown.addons, quote.currency)} />
-                  )}
-                  {quote.breakdown.flights > 0 && (
-                    <Row k="Vuelos" v={money(quote.breakdown.flights, quote.currency)} />
-                  )}
-                  <div className="pt-3 border-t-2 border-[var(--ink)] font-bold text-lg flex justify-between">
-                    <span>Gran Total</span>
-                    <span>{money(quote.breakdown.grand_total, quote.currency)}</span>
+            <div className="space-y-4">
+              <div className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)]">
+                <div className="text-base font-bold uppercase mb-2 tracking-[0.12em]">
+                  Código de descuento
+                </div>
+                <input
+                  value={discountCode}
+                  onChange={(e) => setDiscountCode(e.target.value)}
+                  className={FIELD + " w-full sm:w-64"}
+                />
+              </div>
+              {quote?.warnings.map((w, i) => (
+                <div key={i} className="text-sm text-[var(--coral)] font-bold">
+                  ⚠ {w}
+                </div>
+              ))}
+
+              {flightMode === "arrange" && (
+                <div className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)]">
+                  <div className="text-base font-bold uppercase mb-2 tracking-[0.12em]">
+                    Solicitud de vuelos — gestionada por nuestro equipo
                   </div>
-                  <div className="text-base font-bold text-[var(--coral)] flex justify-between">
-                    <span>A pagar ahora</span>
-                    <span>{money(quote.breakdown.due_now, quote.currency)}</span>
-                  </div>
+                  <pre className="text-sm text-[var(--ink)]/70 whitespace-pre-wrap font-mono">
+                    {composeFlightNotes() ?? "—"}
+                  </pre>
+                  <p className="text-xs text-[var(--ink)]/50 mt-2">
+                    Esto se envía a nuestro equipo junto con tu reserva. Los vuelos se cotizan y confirman por separado — no están incluidos en el precio inferior.
+                  </p>
                 </div>
               )}
+
+              <p className="text-base text-[var(--ink)]/60">
+                Revisa el desglose de precios y el calendario de pagos en el panel lateral, y luego continúa al pago.
+              </p>
             </div>
           )}
 
           {step === 6 && (
-            <div className="border-2 border-[var(--ink)] p-6 shadow-[5px_5px_0_0_var(--ink)] space-y-5">
-              <h2 className="text-2xl font-bold uppercase border-b-2 border-[var(--ink)] pb-3">
-                Método de pago
-              </h2>
-              <div className="grid sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("card")}
-                  className={`p-4 text-left border-2 uppercase font-bold text-sm ${
-                    paymentMethod === "card"
-                      ? "border-[var(--coral)] bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)]"
-                      : "border-[var(--ink)]/40"
-                  }`}
-                >
-                  Tarjeta de crédito / débito
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("bank")}
-                  className={`p-4 text-left border-2 uppercase font-bold text-sm ${
-                    paymentMethod === "bank"
-                      ? "border-[var(--coral)] bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)]"
-                      : "border-[var(--ink)]/40"
-                  }`}
-                >
-                  Transferencia bancaria
-                </button>
+            <div className="space-y-5">
+              <div className="flex gap-3">
+                {(["card", "bank"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setPaymentMethod(m)}
+                    className={`border-2 border-[var(--ink)] px-5 py-2.5 text-base uppercase font-bold ${paymentMethod === m ? "bg-[var(--coral)] text-white shadow-[2px_2px_0_0_var(--ink)]" : ""}`}
+                  >
+                    {m === "card" ? "Tarjeta" : "Transferencia bancaria"}
+                  </button>
+                ))}
               </div>
-
-              {paymentMethod === "card" && (
-                <div className="border-2 border-[var(--ink)] p-4 bg-white">
-                  <CardElement options={{ style: { base: { fontSize: "16px" } } }} />
+              {paymentMethod === "card" ? (
+                <div className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)]">
+                  <CardElement
+                    options={{ style: { base: { fontSize: "16px", color: "#1f1f23" } } }}
+                  />
                 </div>
+              ) : (
+                <p className="text-base text-[var(--ink)]/70">
+                  {paymentPlan === "full"
+                    ? "Te enviaremos por email las instrucciones de transferencia por el importe total una vez registrada tu solicitud."
+                    : "Te enviaremos por email las instrucciones de transferencia para el depósito ahora, y un recordatorio antes de cada plazo."}
+                </p>
               )}
 
-              {submitError && <p className="text-sm font-bold text-[var(--coral)]">{submitError}</p>}
+              {/* Auto-charge consent — only for card + deposit plan with a balance left */}
+              {paymentMethod === "card" &&
+                paymentPlan === "deposit" &&
+                (quote?.breakdown.pending_balance ?? 0) > 0 && (
+                  <label className="flex items-start gap-3 text-sm border-2 border-[var(--ink)] p-4 bg-[var(--paleblue)]">
+                    <input
+                      type="checkbox"
+                      className="w-5 h-5 mt-0.5 shrink-0"
+                      checked={agreeAutoCharge}
+                      onChange={(e) => setAgreeAutoCharge(e.target.checked)}
+                    />
+                    <span>
+                      Autorizo a Artchitectours a realizar el cargo automático en esta tarjeta para los pagos restantes según el calendario. Puedo cancelar o modificar esto contactando con Artchitectours antes de cada vencimiento.
+                    </span>
+                  </label>
+                )}
 
+              {submitError && (
+                <div className="text-sm text-[var(--coral)] font-bold">{submitError}</div>
+              )}
               <button
                 type="button"
+                disabled={
+                  submitting ||
+                  !quote ||
+                  (paymentMethod === "card" &&
+                    paymentPlan === "deposit" &&
+                    (quote?.breakdown.pending_balance ?? 0) > 0 &&
+                    !agreeAutoCharge)
+                }
                 onClick={submit}
-                disabled={submitting || !quote}
-                className="w-full border-2 border-[var(--ink)] bg-[var(--coral)] text-white p-4 font-bold uppercase tracking-[0.16em] text-base shadow-[4px_4px_0_0_var(--ink)] disabled:opacity-40"
+                className="bg-[var(--coral)] text-white border-2 border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)] px-8 py-4 text-base uppercase font-bold tracking-[0.16em] disabled:opacity-50 hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[2px_2px_0_0_var(--ink)] transition-all"
               >
-                {submitting ? "Procesando..." : "Confirmar y pagar"}
+                {submitting
+                  ? "Procesando…"
+                  : quote
+                    ? `Pagar ${money(quote.breakdown.due_now, quote.breakdown.currency)} y reservar`
+                    : "…"}
               </button>
             </div>
           )}
 
-          {/* nav buttons */}
-          <div className="flex justify-between items-center mt-10 pt-6 border-t-2 border-[var(--ink)]">
-            {step > 0 ? (
-              <button
-                type="button"
-                onClick={() => setStep((s) => s - 1)}
-                className="border-2 border-[var(--ink)] px-6 py-3 text-sm font-bold uppercase tracking-[0.12em]"
-              >
-                ← Anterior
-              </button>
-            ) : <div />}
-
+          {/* nav */}
+          <div className="flex justify-between mt-10">
+            <button
+              type="button"
+              onClick={() => {
+                if (step > 0) {
+                  setStep((s) => Math.max(0, s - 1));
+                } else {
+                  if (typeof window !== "undefined" && window.history.state?.idx > 0) {
+                    router.history.back();
+                  } else {
+                    navigate({ to: `/make-your-own-trip/${trip.slug}` });
+                  }
+                }
+              }}
+              className="border-2 border-[var(--ink)] px-6 py-3 uppercase text-base font-bold shadow-[3px_3px_0_0_var(--ink)] hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[1px_1px_0_0_var(--ink)] transition-all cursor-pointer"
+            >
+              Atrás
+            </button>
             {step < STEPS.length - 1 && (
               <button
                 type="button"
-                onClick={() => setStep((s) => s + 1)}
                 disabled={!canNext()}
-                className="border-2 border-[var(--ink)] bg-[var(--coral)] text-white px-8 py-3 text-sm font-bold uppercase tracking-[0.12em] shadow-[3px_3px_0_0_var(--ink)] disabled:opacity-40"
+                onClick={() => setStep((s) => s + 1)}
+                className="border-2 border-[var(--ink)] px-6 py-3 uppercase text-base font-bold shadow-[3px_3px_0_0_var(--ink)] disabled:opacity-30 hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[1px_1px_0_0_var(--ink)] transition-all"
               >
-                Siguiente →
+                Siguiente
               </button>
             )}
           </div>
         </div>
 
-        {/* side summary panel */}
-        <div className="w-full lg:w-96 shrink-0 font-mono">
-          <div className="sticky top-6 border-2 border-[var(--ink)] p-6 bg-[var(--paper)] shadow-[6px_6px_0_0_var(--ink)] space-y-4">
-            <h3 className="text-xl font-bold uppercase border-b-2 border-[var(--ink)] pb-2">
-              {trip.title}
-            </h3>
-
-            <div className="text-sm space-y-1.5 text-[var(--ink)]/80">
-              <div>Fecha: {startDate || "Por seleccionar"}</div>
-              <div>Viajeros: {numPax}</div>
-              {selectedPackage && <div>Paquete: {selectedPackage.name}</div>}
-              <div>Plan: {paymentPlan === "deposit" ? "Depósito" : "Pago completo"}</div>
+        {/* summary panel */}
+        <aside className="w-full lg:w-[420px] lg:shrink-0 border-2 border-[var(--ink)] shadow-[5px_5px_0_0_var(--ink)] p-6 h-max lg:sticky lg:top-6 lg:self-start text-base bg-[var(--paper)]">
+          <div className="text-lg font-bold uppercase mb-1 leading-tight">{trip.title}</div>
+          {startDate ? (
+            <div className="text-[var(--ink)]/60 mb-4">
+              Inicio {startDate} · {numPax} pers.
             </div>
-
-            {quote && (
-              <div className="border-t-2 border-[var(--ink)] pt-4 space-y-2 text-sm">
-                <Row k="Gran total" v={money(quote.breakdown.grand_total, quote.currency)} />
-                <div className="text-base font-bold text-[var(--coral)] flex justify-between pt-1">
-                  <span>A pagar hoy</span>
-                  <span>{money(quote.breakdown.due_now, quote.currency)}</span>
-                </div>
+          ) : (
+            <div className="text-[var(--ink)]/50 mb-4">Elige una fecha de inicio para ver el precio</div>
+          )}
+          {quoteError && <div className="text-[var(--coral)] font-bold mb-3">{quoteError}</div>}
+          {quote && (
+            <>
+              {(
+                [
+                  [selectedPackage ? `Parte terrestre — ${selectedPackage.name}` : "Parte terrestre", quote.breakdown.land],
+                  ["Ajuste de duración", quote.breakdown.duration_adjust],
+                  ["Hoteles", quote.breakdown.hotels],
+                  ["Vuelos", quote.breakdown.flights],
+                  ["Gastos de gestión vuelos", quote.breakdown.flight_fees],
+                  ["Extras", quote.breakdown.addons],
+                  ["Noche adicional", quote.breakdown.pre_night],
+                  ["Descuento", -quote.breakdown.discount],
+                ] as const
+              )
+                .filter(([k, v]) =>
+                  k === "Ajuste de duración" || k === "Gastos de gestión vuelos" ? Number(v || 0) !== 0 : true,
+                )
+                .map(([k, v]) => (
+                  <div key={k} className="flex justify-between py-1">
+                    <span className="text-[var(--ink)]/60">{k}</span>
+                    <span>{money(v, quote.breakdown.currency)}</span>
+                  </div>
+                ))}
+              <div className="flex justify-between font-bold border-t-2 border-[var(--ink)] mt-2 pt-2 text-base">
+                <span>Total general</span>
+                <span>{money(quote.breakdown.grand_total, quote.breakdown.currency)}</span>
               </div>
-            )}
-          </div>
-        </div>
+              <div className="flex justify-between text-[var(--coral)] font-bold mt-1">
+                <span>A pagar ahora</span>
+                <span>{money(quote.breakdown.due_now, quote.breakdown.currency)}</span>
+              </div>
+              <div className="flex justify-between text-[var(--ink)]/60">
+                <span>Pendiente</span>
+                <span>{money(quote.breakdown.pending_balance, quote.breakdown.currency)}</span>
+              </div>
+              <div className="mt-4 border-t border-[var(--ink)]/20 pt-3">
+                <div className="font-bold uppercase mb-2 tracking-[0.12em] text-xs">
+                  Calendario de pagos
+                </div>
+                {quote.schedule.map((s, i) => (
+                  <div key={i} className="flex justify-between py-1">
+                    <span className="text-[var(--ink)]/60">
+                      {s.name}
+                      {s.due_date ? ` · ${s.due_date}` : ""}
+                    </span>
+                    <span>{money(s.amount, s.currency)}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </aside>
       </div>
     </PageFrame>
+  );
+
+  function updTrav(i: number, patch: Partial<Traveller>) {
+    setTravellers((prev) => {
+      const next = prev.map((t, j) => (j === i ? { ...t, ...patch } : t));
+      if (i === 0) {
+        const t0 = next[0];
+        setBuyer((b) => {
+          const fullName = `${t0.first_name || ""} ${t0.last_name || ""}`.trim();
+          return {
+            ...b,
+            name: fullName || b.name,
+            email: t0.email || b.email,
+            phone: t0.phone || b.phone,
+          };
+        });
+      }
+      return next;
+    });
+  }
+}
+
+const FIELD =
+  "h-12 px-3.5 border-2 border-[var(--ink)] bg-white text-base font-mono outline-none focus:shadow-[2px_2px_0_0_var(--ink)]";
+
+function Row({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="flex justify-between">
+      <span className="text-[var(--ink)]/60">{k}</span>
+      <span className="font-bold">{v}</span>
+    </div>
+  );
+}
+
+function PaxRow({
+  label,
+  count,
+  residents,
+  onCount,
+  onRes,
+  min = 0,
+}: {
+  label: string;
+  count: number;
+  residents: number;
+  onCount: (v: number) => void;
+  onRes: (v: number) => void;
+  min?: number;
+}) {
+  return (
+    <div className="flex items-center gap-3 border-2 border-[var(--ink)]/30 px-3 py-2">
+      <span className="w-20 text-xs font-bold uppercase">{label}</span>
+      <label className="flex items-center gap-1 text-xs">
+        <input
+          type="number"
+          min={min}
+          value={count}
+          onChange={(e) => onCount(Number(e.target.value) || 0)}
+          className="w-14 h-9 px-2 border-2 border-[var(--ink)] bg-white text-base"
+        />
+      </label>
+      <span className="text-[11px] uppercase text-[var(--ink)]/50">Residentes</span>
+      <input
+        type="number"
+        min={0}
+        max={count}
+        value={residents}
+        onChange={(e) => onRes(Number(e.target.value) || 0)}
+        className="w-14 h-9 px-2 border-2 border-[var(--ink)] bg-white text-base"
+      />
+    </div>
+  );
+}
+
+function AirportPicker({
+  label,
+  value,
+  onChange,
+  onDraft,
+  placeholder,
+}: {
+  label: string;
+  value: MotAirport | null;
+  onChange: (a: MotAirport | null) => void;
+  onDraft?: (s: string) => void;
+  placeholder?: string;
+}) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [opts, setOpts] = useState<MotAirport[]>([]);
+  const [loading, setLoading] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const optsRef = useRef<MotAirport[]>([]);
+  optsRef.current = opts;
+
+  const setText = (s: string) => {
+    setQ(s);
+    onDraft?.(s);
+  };
+  const pickAirport = (a: MotAirport | null) => {
+    onChange(a);
+    setQ("");
+    onDraft?.("");
+  };
+
+  const resolveTyped = async () => {
+    const text = q.trim();
+    if (!text || value) return;
+    const upper = text.toUpperCase();
+    let list = optsRef.current;
+    if (!list.length) {
+      try {
+        list = await searchMotAirports(text);
+      } catch {
+        list = [];
+      }
+    }
+    const pick =
+      list.find((a) => a.iata === upper) ?? list.find((a) => !a.is_train_or_bus) ?? list[0];
+    if (pick) {
+      pickAirport(pick);
+    } else if (/^[a-z]{3}$/i.test(text)) {
+      pickAirport({ iata: upper, name: upper });
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    if (timer.current) clearTimeout(timer.current);
+    if (q.trim().length < 2) {
+      setOpts([]);
+      return;
+    }
+    timer.current = setTimeout(async () => {
+      setLoading(true);
+      try {
+        setOpts(await searchMotAirports(q));
+      } catch {
+        setOpts([]);
+      } finally {
+        setLoading(false);
+      }
+    }, 250);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [q, open]);
+
+  return (
+    <div className="relative">
+      <label className="block text-xs font-bold uppercase mb-1 text-[var(--ink)]/70">{label}</label>
+      {value && !open ? (
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(true);
+            setText("");
+          }}
+          className={FIELD + " w-full flex items-center justify-between text-left"}
+        >
+          <span className="truncate">
+            <span className="font-bold">{value.iata}</span>
+            {value.name && value.name !== value.iata ? (
+              <span className="text-[var(--ink)]/60"> · {value.name}</span>
+            ) : null}
+          </span>
+          <span className="text-[var(--ink)]/40 text-xs">cambiar</span>
+        </button>
+      ) : (
+        <input
+          autoFocus={open}
+          value={q}
+          placeholder={placeholder ?? "Ciudad o código de 3 letras"}
+          onChange={(e) => setText(e.target.value)}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void resolveTyped().then(() => setOpen(false));
+            }
+          }}
+          onBlur={() =>
+            setTimeout(() => {
+              setOpen(false);
+              void resolveTyped();
+            }, 150)
+          }
+          className={FIELD + " w-full"}
+        />
+      )}
+      {open && q.trim().length >= 2 && (
+        <ul className="absolute z-20 left-0 right-0 mt-1 max-h-64 overflow-auto bg-white border-2 border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)]">
+          {loading && <li className="px-3 py-2 text-sm text-[var(--ink)]/50">Buscando…</li>}
+          {!loading && opts.length === 0 && (
+            <li className="px-3 py-2 text-sm text-[var(--ink)]/50">
+              {/^[a-z]{3}$/i.test(q.trim())
+                ? `Pulsa Intro para usar “${q.trim().toUpperCase()}”`
+                : "Sin resultados — prueba un código IATA de 3 letras (ej. MAD)"}
+            </li>
+          )}
+          {opts.map((a) => (
+            <li key={a.iata}>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  pickAirport(a);
+                  setOpen(false);
+                }}
+                className="w-full text-left px-3 py-2 text-sm hover:bg-[var(--paleblue)]"
+              >
+                <span className="font-bold">{a.iata}</span>{" "}
+                <span className="text-[var(--ink)]/70">{a.name}</span>
+                {a.country ? <span className="text-[var(--ink)]/40"> · {a.country}</span> : null}
+                {a.is_train_or_bus ? (
+                  <span className="text-[var(--ink)]/40"> · tren/bus</span>
+                ) : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function fmtDT(v?: string | null) {
+  if (!v) return "";
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}):(\d{2})/.exec(v);
+  if (m) return `${m[1]}/${m[2]} ${m[4]}:${m[5]}`;
+  const d = new Date(v);
+  return isNaN(d.getTime())
+    ? v
+    : d.toLocaleString("es-ES", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+}
+
+function FlightCard({
+  f,
+  ccy,
+  selected,
+  onSelect,
+}: {
+  f: MotFlightResult;
+  ccy: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const price = Number(f.total_price ?? f.price ?? 0);
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`block w-full text-left border-2 p-4 ${
+        selected
+          ? "border-[var(--coral)] bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)]"
+          : "border-[var(--ink)]/40"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-base font-bold uppercase">
+            {f.airline}
+            {f.flight_number && f.flight_number !== f.airline ? ` · ${f.flight_number}` : ""}
+            {f.provider === "lowcost" && (
+              <span className="ml-2 text-[10px] px-1.5 py-0.5 border border-[var(--ink)] align-middle">
+                LOW COST
+              </span>
+            )}
+          </div>
+          <div className="text-sm text-[var(--ink)]/70 mt-0.5">
+            {fmtDT(f.departure_time)} → {fmtDT(f.arrival_time)}
+            {f.duration ? ` · ${f.duration}` : ""}
+            {typeof f.stops === "number"
+              ? ` · ${f.stops === 0 ? "directo" : `${f.stops} escala${f.stops > 1 ? "s" : ""}`}`
+              : ""}
+          </div>
+          {f.return_departure_time && (
+            <div className="text-sm text-[var(--ink)]/70">
+              Regreso {fmtDT(f.return_departure_time)}
+              {f.return_arrival_time ? ` → ${fmtDT(f.return_arrival_time)}` : ""}
+            </div>
+          )}
+          <div className="text-xs text-[var(--ink)]/50 mt-1">
+            {f.cabin_class ? `${f.cabin_class} · ` : ""}
+            {f.baggage_included ?? ""}
+          </div>
+        </div>
+        <div className="text-right shrink-0">
+          <div className="text-base font-bold text-[var(--coral)]">
+            {money(price, f.currency ?? ccy)}
+          </div>
+          {f.price_per_passenger ? (
+            <div className="text-[11px] text-[var(--ink)]/50">
+              {money(Number(f.price_per_passenger), f.currency ?? ccy)}/persona
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </button>
   );
 }
