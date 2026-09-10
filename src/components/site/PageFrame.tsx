@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { HeaderMarquee } from "./HeaderMarquee";
 import { VerticalNav, MobileNav, DEFAULT_NAV, type NavItem } from "./VerticalNav";
 import { Footer } from "./Footer";
+import { BackButton } from "./BackButton";
 
 export function LanguageSelector({
   value,
@@ -40,6 +41,8 @@ export function PageFrame({
   navCollapsible = true,
   navClassName,
   showLanguageSelector = false,
+  showBackButton,
+  backButtonFallback = "/",
 }: {
   children: ReactNode;
   nav?: NavItem[];
@@ -48,9 +51,13 @@ export function PageFrame({
   navCollapsible?: boolean;
   navClassName?: string;
   showLanguageSelector?: boolean;
+  showBackButton?: boolean;
+  backButtonFallback?: string;
 }) {
   const router = useRouter();
   const [lang, setLang] = useState("ENG");
+  const isHome = router.state.location.pathname === "/";
+  const shouldShowBack = showBackButton !== undefined ? showBackButton : !isHome;
 
   useEffect(() => {
     // Read from cookie
@@ -73,6 +80,7 @@ export function PageFrame({
       <div className="border border-[var(--ink)] bg-[var(--paper)] flex flex-col min-h-[calc(100vh-1rem)] md:min-h-[calc(100vh-2rem)] pb-[80px] md:pb-[92px] relative">
         {showLanguageSelector && <LanguageSelector value={lang} onChange={handleLangChange} />}
         <HeaderMarquee variant={marquee} message={marqueeMessage} lang={lang} />
+        {shouldShowBack && <BackButton variant="floating" fallbackTo={backButtonFallback} />}
         <MobileNav items={nav} />
         <div className="flex-1 flex">
           <main className="flex-1 min-w-0 flex flex-col">{children}</main>

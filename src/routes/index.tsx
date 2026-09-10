@@ -1,38 +1,40 @@
 import { createFileRoute } from "@tanstack/react-router";
 import hero from "@/assets/hero-architecture.jpg";
 import { PageFrame } from "@/components/site/PageFrame";
+import { BookingHelpDialog } from "@/components/site/BookingHelpDialog";
 import { MapSection } from "@/components/site/MapSection";
 import { CalendarGrid } from "@/components/site/CalendarGrid";
 import { FaqSection } from "@/components/site/FaqSection";
+import { HomeChatbot } from "@/components/site/HomeChatbot";
 import { MapHighlightProvider } from "@/components/site/MapHighlightContext";
-import { fetchTrips, fetchCmsPage, getCmsSection } from "@/lib/api";
+import { fetchTrips, fetchMapTrips, fetchCmsPage, getCmsSection, parseHeroMedia } from "@/lib/api";
 import { usePageZoom } from "@/lib/usePageZoom";
 
 const HERO_FALLBACK_TITLE =
-  "EXPLORE THE CLASSICS AND THE NEWEST IN ARCHITECTURE FROM ALL OVER THE WORLD.";
+  "EXPLORA LOS CLÁSICOS Y LO MÁS NUEVO EN ARQUITECTURA DE TODO EL MUNDO.";
 
 export const Route = createFileRoute("/")({
   loader: async () => {
     const [trips, mapTrips, cmsPage] = await Promise.all([
       fetchTrips(),
-      fetchTrips({ source: "wordpress_import" }),
+      fetchMapTrips(),
       fetchCmsPage("home"),
     ]);
     return { trips, mapTrips, cmsPage };
   },
   head: () => ({
     meta: [
-      { title: "Artchitectours — Travel: Live the Architecture Worldwide" },
+      { title: "Artchitectours — Viaja: Vive la Arquitectura en Todo el Mundo" },
       {
         name: "description",
         content:
-          "Artchitectours is a travel agency specialized in architectural trips, curated by architects. Explore scheduled and proposed tours worldwide.",
+          "Artchitectours es una agencia de viajes especializada en viajes de arquitectura, comisariada por arquitectos. Explora viajes programados y propuestos en todo el mundo.",
       },
-      { property: "og:title", content: "Artchitectours — Travel: Live the Architecture Worldwide" },
+      { property: "og:title", content: "Artchitectours — Viaja: Vive la Arquitectura en Todo el Mundo" },
       {
         property: "og:description",
         content:
-          "Artchitectours is a travel agency specialized in architectural trips, curated by architects. Explore scheduled and proposed tours worldwide.",
+          "Artchitectours es una agencia de viajes especializada en viajes de arquitectura, comisariada por arquitectos. Explora viajes programados y propuestos en todo el mundo.",
       },
     ],
   }),
@@ -44,7 +46,8 @@ function Index() {
   usePageZoom();
   const heroSection = getCmsSection(cmsPage, "hero");
   const heroTitle = heroSection?.title || HERO_FALLBACK_TITLE;
-  const heroImage = heroSection?.imageUrl || hero;
+  const heroMedia = parseHeroMedia(heroSection);
+  const heroImage = heroMedia.items[0] || hero;
   const mapMarqueeTop = getCmsSection(cmsPage, "map_marquee_top");
   const mapMarqueeBottom = getCmsSection(cmsPage, "map_marquee_bottom");
   const scheduled = getCmsSection(cmsPage, "scheduled_packages");
@@ -52,12 +55,51 @@ function Index() {
   return (
     <PageFrame navCollapsible={false}>
       <section className="relative w-full flex-1 min-h-[560px] sm:min-h-[640px] lg:min-h-[720px] overflow-hidden border-b border-[var(--ink)]">
-        <img
-          src={heroImage}
-          alt="Architectural building"
-          className="absolute inset-0 w-full h-full object-cover"
-        />
+        {heroMedia.mode === "videos" ? (
+          <div className="absolute inset-0 grid grid-cols-1 md:grid-cols-3">
+            {[0, 1, 2].map((i) => {
+              const src = heroMedia.items[i] ?? heroMedia.items[0];
+              return (
+                <div
+                  key={i}
+                  className="relative h-full overflow-hidden border-[var(--ink)] md:border-r md:last:border-r-0"
+                >
+                  {src ? (
+                    <video
+                      className="absolute inset-0 w-full h-full object-cover"
+                      src={src}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                    />
+                  ) : (
+                    <img src={hero} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : heroMedia.mode === "video" && heroMedia.items[0] ? (
+          <video
+            className="absolute inset-0 w-full h-full object-cover"
+            src={heroMedia.items[0]}
+            autoPlay
+            loop
+            muted
+            playsInline
+          />
+        ) : (
+          <img
+            src={heroImage}
+            alt="Edificio de arquitectura"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/50" />
+        <div className="absolute top-3 right-3 md:top-4 md:right-4 z-20">
+          <BookingHelpDialog trips={trips} />
+        </div>
         <div className="absolute inset-0 flex items-center justify-center">
           <h1 className="text-center text-white uppercase leading-[1.1] tracking-[-0.02em] font-extrabold px-6 max-w-4xl drop-shadow-[0_2px_18px_rgba(0,0,0,0.65)]">
             <span className="text-[24px] sm:text-[32px] md:text-[42px] lg:text-[50px] font-extrabold tracking-tight">
@@ -84,6 +126,7 @@ function Index() {
         />
       </MapHighlightProvider>
       <FaqSection />
+      <HomeChatbot trips={trips} />
     </PageFrame>
   );
 }

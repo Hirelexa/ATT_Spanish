@@ -16,6 +16,21 @@ export type TransportOption = {
   price?: string | null;
 };
 
+export type PaymentPlanItem = {
+  name: string;
+  dueDate: string;
+  amount: number;
+};
+
+export type PaymentPlan = {
+  depositAmount: number;
+  numberOfPayments: number;
+  allowPartialPayment?: boolean;
+  enableAutoBilling?: boolean;
+  autoAdjustLateBookings?: boolean;
+  schedule: PaymentPlanItem[];
+};
+
 export type TripPackage = {
   id: string;
   name: string;
@@ -27,6 +42,7 @@ export type TripPackage = {
   description?: string | null;
   depositAmount?: number | null;
   installmentCount?: number | null;
+  paymentPlan?: PaymentPlan | null;
 };
 
 export type TripAddon = {
@@ -38,6 +54,7 @@ export type TripAddon = {
   depositAmount?: number | null;
   installmentCount?: number | null;
   limit?: number | null;
+  paymentPlan?: PaymentPlan | null;
 };
 
 export type Trip = {
@@ -51,7 +68,7 @@ export type Trip = {
   departureDate?: string;
   returnDate?: string;
   price: string;
-  status?: "Open" | "Sold out" | "Completed";
+  status?: "Open" | "Sold out" | "Completed" | "Completado" | "Terminé" | string;
   duration?: string;
   participants?: string;
   highlightsTag?: string;
@@ -87,9 +104,11 @@ export type Trip = {
 // read "On Request" instead of "Open" so visitors know pricing/dates aren't fixed.
 export function getTripStatusLabel(trip: Pick<Trip, "status" | "price">): string {
   if ((trip.status ?? "Open") === "Open" && (!trip.price || trip.price.trim().toLowerCase() === "on request")) {
-    return "On Request";
+    return "Bajo Petición";
   }
-  return trip.status ?? "Open";
+  if (trip.status === "Completed") return "Completado";
+  if (trip.status === "Sold out") return "Agotado";
+  return "Abierto";
 }
 
 function formatShortDate(iso: string) {
@@ -234,7 +253,7 @@ export function TripCard({ trip }: { trip: Trip }) {
         </span>
       </div>
       <div className="flex items-center justify-between bg-[var(--ink)] text-[var(--paper)] px-3.5 py-2.5 text-xs md:text-sm tracking-[0.14em] uppercase mt-auto font-bold">
-        <span>View trip</span>
+        <span>Ver viaje</span>
         <span aria-hidden>→</span>
       </div>
     </div>

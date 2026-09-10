@@ -8,23 +8,20 @@ import tokyo from "@/assets/trip-tokyo.jpg";
 import marrakech from "@/assets/trip-marrakech.jpg";
 
 export const Route = createFileRoute("/destinations")({
-  // Trip/destination content is edited live from the CRM, so cached loader
-  // data must not be reused — otherwise live-sync updates never show up
-  // (see the identical comment on routes/trips.index.tsx).
-  staleTime: 0,
+  staleTime: 30000,
   loader: async () => {
     const [trips, destinations] = await Promise.all([fetchTrips(), fetchDestinations()]);
     return { trips, destinations };
   },
   head: () => ({
     meta: [
-      { title: "Destinations — Artchitectours" },
+      { title: "Destinos — Artchitectours" },
       {
         name: "description",
-        content: "Explore architectural trips by region — Europe, the Americas, Asia and the Middle East.",
+        content: "Explora viajes de arquitectura por región: Europa, América, Asia y Oriente Medio.",
       },
-      { property: "og:title", content: "Destinations — Artchitectours" },
-      { property: "og:description", content: "Explore architectural trips by region." },
+      { property: "og:title", content: "Destinos — Artchitectours" },
+      { property: "og:description", content: "Explora viajes de arquitectura por región." },
     ],
   }),
   component: DestinationsPage,
@@ -39,7 +36,7 @@ const REGION_IMAGES: Record<string, string> = {
 };
 const FALLBACK_REGION_IMAGE = barcelona;
 
-const M = "DESTINATIONS · DESTINATIONS · DESTINATIONS · DESTINATIONS · DESTINATIONS";
+const M = "DESTINOS · DESTINOS · DESTINOS · DESTINOS · DESTINOS";
 const KICKER = "text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]";
 
 function DestinationsPage() {
@@ -49,13 +46,12 @@ function DestinationsPage() {
   return (
     <PageFrame marquee="coral" marqueeMessage={M}>
       <section className="px-6 md:px-10 py-10 border-b border-[var(--ink)]">
-        <div className={KICKER}>Trips / Destinations</div>
+        <div className={KICKER}>Viajes / Destinos</div>
         <h1 className="text-3xl md:text-5xl font-bold uppercase leading-[0.95] mt-2">
-          Explore by region
+          Explora por región
         </h1>
         <p className="mt-3 text-sm md:text-base leading-relaxed max-w-2xl text-[var(--ink)] font-medium">
-          Architecture doesn't sit still. Pick a region below to jump straight into the departures,
-          landmarks and studios curated there.
+          La arquitectura no se detiene. Elige una región a continuación para ver las salidas, monumentos y estudios comisariados en ella.
         </p>
       </section>
 

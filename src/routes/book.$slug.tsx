@@ -520,6 +520,8 @@ function BookingForm() {
   const installmentCount = hasDepositPlan ? (selectedPackage?.installmentCount || 0) : 0;
   const remainingAfterDepositEUR = Math.max(0, tripTotalEUR - depositAmountEUR);
   const perInstallmentEUR = installmentCount > 0 ? remainingAfterDepositEUR / installmentCount : 0;
+  const firstInstallmentEUR = Math.round(remainingAfterDepositEUR / 2);
+  const finalInstallmentEUR = Math.max(0, remainingAfterDepositEUR - firstInstallmentEUR);
   const effectivePaymentAmountType = hasDepositPlan ? paymentAmountType : "full";
   const amountDueEUR = effectivePaymentAmountType === "deposit" ? Math.min(depositAmountEUR, tripTotalEUR) : tripTotalEUR;
 
@@ -824,12 +826,37 @@ function BookingForm() {
                             />
                             <div className="flex-1 text-xs uppercase tracking-[0.05em]">
                               <div className="font-bold text-sm md:text-base">{t.payAmountDue} — {fmt(depositAmountEUR)}</div>
-                              <div className="mt-1 space-y-1 text-xs md:text-sm text-[var(--ink)]/80 font-medium">
-                                <div>• {fmt(depositAmountEUR)} — {t.depositDueAtBooking}</div>
-                                {installmentCount > 0 && (
-                                  <div>• {fmt(perInstallmentEUR)} × {installmentCount} — {t.finalPaymentDue}</div>
+                              <div className="mt-2 space-y-1.5 text-xs md:text-sm text-[var(--ink)]/90 font-medium border-t border-[var(--ink)]/15 pt-2">
+                                {selectedPackage?.paymentPlan?.schedule?.length ? (
+                                  selectedPackage.paymentPlan.schedule.map((item, idx) => {
+                                    const isDeposit = idx === 0 || item.name.toLowerCase().includes("deposit") || item.name.toLowerCase().includes("depósito");
+                                    const itemAmount = (item.amount || 0) * travelers;
+                                    return (
+                                      <div key={idx} className={`flex justify-between items-center ${isDeposit ? "font-bold" : ""}`}>
+                                        <span>• {fmt(itemAmount)}</span>
+                                        <span className={isDeposit ? "text-[var(--coral)]" : "opacity-80"}>
+                                          {item.name} {item.dueDate ? `(${item.dueDate})` : ""}
+                                        </span>
+                                      </div>
+                                    );
+                                  })
+                                ) : (
+                                  <>
+                                    <div className="flex justify-between items-center font-bold">
+                                      <span>• {fmt(depositAmountEUR)}</span>
+                                      <span className="text-[var(--coral)]">{t.depositDueAtBooking}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center">
+                                      <span>• {fmt(firstInstallmentEUR)}</span>
+                                      <span className="opacity-80">{t.firstPaymentDue || "1er pago debido 60 días antes del viaje"}</span>
+                                    </div>
+                                    <div className="flex justify-between items-center">
+                                      <span>• {fmt(finalInstallmentEUR)}</span>
+                                      <span className="opacity-80">{t.finalPaymentDue || "Pago final debido 30 días antes del viaje"}</span>
+                                    </div>
+                                  </>
                                 )}
-                                <div className="italic">{t.autoChargeNotice}</div>
+                                <div className="italic text-[10px] text-[var(--muted-foreground)] pt-1">{t.autoChargeNotice}</div>
                               </div>
                             </div>
                           </label>

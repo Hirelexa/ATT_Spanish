@@ -2,6 +2,7 @@ import type { Trip, TripPackage, TripAddon } from "@/components/site/TripCard";
 import { latLngToMapPercent } from "@/lib/mapCoordinates";
 import { TRIPS } from "@/data/trips";
 import { createServerFn } from "@tanstack/react-start";
+import { getSiteLang } from "@/lib/i18n";
 
 if (typeof process !== "undefined" && process.env) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
@@ -248,13 +249,13 @@ function toTrip(item: PublicTourListItem): Trip {
     continent: item.continent ?? undefined,
     image: fixImageUrl(item.heroImage),
     month: item.month ?? "-",
-    dates: item.dates ?? "Dates on request",
+    dates: item.dates ?? (getSiteLang() === "es" ? "Fechas bajo petición" : getSiteLang() === "fr" ? "Dates sur demande" : "Dates on request"),
     departureDate: item.departureDate ?? undefined,
     returnDate: item.returnDate ?? undefined,
     price:
-      (item.price && item.price !== "On request")
+      (item.price && item.price.toLowerCase() !== "on request")
         ? item.price
-        : (metaValue(item.meta, "Price") ?? staticMatch?.price ?? "On request"),
+        : (metaValue(item.meta, "Price") ?? staticMatch?.price ?? (getSiteLang() === "es" ? "Bajo petición" : getSiteLang() === "fr" ? "Sur demande" : "On request")),
     status: normalizeTripStatus(item.status ?? staticMatch?.status, item.returnDate ?? item.departureDate),
     duration: metaValue(item.meta, "Duration") ?? staticMatch?.duration,
     participants: metaValue(item.meta, "Group size") ?? staticMatch?.participants,
@@ -325,29 +326,59 @@ function toTripDetail(item: PublicTourDetail): Trip {
   };
 }
 
+const apiMemoryCache = new Map<string, { data: any; timestamp: number }>();
+const CACHE_TTL = 2000;
+
+async function fetchWithMemoryCache<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  const cached = apiMemoryCache.get(key);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+    return cached.data;
+  }
+  try {
+    const data = await fetcher();
+    if (data !== undefined && data !== null) {
+      apiMemoryCache.set(key, { data, timestamp: Date.now() });
+    }
+    return data;
+  } catch (err) {
+    if (cached) return cached.data;
+    throw err;
+  }
+}
+
 async function fetchTripsInternal(params: TripListParams = {}): Promise<Trip[]> {
-  const search = new URLSearchParams();
-  search.set("limit", params.limit ? String(params.limit) : "2000");
-  search.set("site", "trip");
-  if (params.source) search.set("source", params.source);
-  if (params.slugs?.length) search.set("slugs", params.slugs.join(","));
-  const qs = search.toString();
-  const res = await apiFetch<PublicTourListResponse>(`/tours${qs ? `?${qs}` : ""}`);
-  const trips = res.data.map((item) => toTrip(item));
-  return params.exclude ? trips.filter((t) => t.slug !== params.exclude) : trips;
+  const key = `trips_${JSON.stringify(params)}_${getSiteLang()}`;
+  return fetchWithMemoryCache(key, async () => {
+    const search = new URLSearchParams();
+    search.set("limit", params.limit ? String(params.limit) : "2000");
+    search.set("site", "trip");
+    search.set("lang", getSiteLang());
+    if (params.source) search.set("source", params.source);
+    if (params.slugs?.length) search.set("slugs", params.slugs.join(","));
+    const qs = search.toString();
+    const res = await apiFetch<PublicTourListResponse>(`/tours${qs ? `?${qs}` : ""}`);
+    const trips = res.data.map((item) => toTrip(item));
+    return params.exclude ? trips.filter((t) => t.slug !== params.exclude) : trips;
+  });
 }
 
 async function fetchTripInternal(slug: string): Promise<Trip | undefined> {
-  const item = await apiFetch<PublicTourDetail>(`/tours/${encodeURIComponent(slug)}?site=trip`);
-  return toTripDetail(item);
+  const key = `trip_${slug}_${getSiteLang()}`;
+  return fetchWithMemoryCache(key, async () => {
+    const item = await apiFetch<PublicTourDetail>(`/tours/${encodeURIComponent(slug)}?site=trip&lang=${getSiteLang()}`);
+    return toTripDetail(item);
+  });
 }
 
 async function fetchDestinationsInternal(): Promise<Destination[]> {
-  const res = await apiFetch<DestinationListResponse>("/destinations");
-  return res.data.map((d) => ({
-    ...d,
-    image: fixImageUrl(d.image),
-  }));
+  const key = `destinations_${getSiteLang()}`;
+  return fetchWithMemoryCache(key, async () => {
+    const res = await apiFetch<DestinationListResponse>(`/destinations?lang=${getSiteLang()}`);
+    return res.data.map((d) => ({
+      ...d,
+      image: fixImageUrl(d.image),
+    }));
+  });
 }
 
 export type SiteStats = {
@@ -421,8 +452,35 @@ export type CmsSection = {
   subtitle?: string | null;
   body?: string | null;
   imageUrl?: string | null;
+  mediaJson?: string | null;
   items: CmsSectionItem[];
 };
+
+export type HeroMedia = {
+  mode: "image" | "video" | "videos";
+  items: string[];
+};
+
+export function parseHeroMedia(section: CmsSection | undefined): HeroMedia {
+  const fallback: HeroMedia = {
+    mode: "image",
+    items: section?.imageUrl ? [section.imageUrl] : [],
+  };
+  if (!section?.mediaJson) return fallback;
+  try {
+    const raw = JSON.parse(section.mediaJson) as { mode?: string; items?: unknown };
+    const mode = raw.mode === "video" || raw.mode === "videos" ? raw.mode : "image";
+    const urls = Array.isArray(raw.items)
+      ? raw.items
+          .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+          .map((u) => fixImageUrl(u) as string)
+      : [];
+    if (urls.length === 0) return fallback;
+    return { mode, items: mode === "videos" ? urls.slice(0, 3) : urls.slice(0, 1) };
+  } catch {
+    return fallback;
+  }
+}
 
 export type CmsPage = {
   slug: string;
@@ -442,6 +500,7 @@ async function fetchCmsPageInternal(slug: string, lang?: string): Promise<CmsPag
         subtitle?: string | null;
         body?: string | null;
         image_url?: string | null;
+        media_json?: string | null;
         items?: { id: string; title?: string | null; subtitle?: string | null; body?: string | null; image_url?: string | null; link_url?: string | null }[];
       }[];
     }>(`/cms/pages/${slug}${query}`, undefined, WE_TRAVEL_API_ROOT_URL);
@@ -454,6 +513,7 @@ async function fetchCmsPageInternal(slug: string, lang?: string): Promise<CmsPag
         subtitle: sec.subtitle,
         body: sec.body,
         imageUrl: fixImageUrl(sec.image_url),
+        mediaJson: sec.media_json ?? null,
         items: (sec.items || []).map((item) => ({
           id: item.id,
           title: item.title,
@@ -472,6 +532,13 @@ async function fetchCmsPageInternal(slug: string, lang?: string): Promise<CmsPag
 
 export function getCmsSection(page: CmsPage | undefined, sectionKey: string): CmsSection | undefined {
   return page?.sections.find((sec) => sec.sectionKey === sectionKey);
+}
+
+export function getCmsSectionItems(
+  page: CmsPage | undefined,
+  sectionKey: string,
+): CmsSectionItem[] {
+  return page?.sections.find((sec) => sec.sectionKey === sectionKey)?.items ?? [];
 }
 
 export type BankTransferSettings = {
@@ -746,25 +813,15 @@ const getReviewsServer = createServerFn({ method: "GET" }).handler(async () => {
 
 const getCmsPageServer = createServerFn({ method: "GET" })
   .validator((params: { slug: string; lang?: string }) => params)
-  .handler(async ({ data, context }) => {
-    let lang = data.lang;
-    if (!lang) {
-      const cookie = (context as any)?.request?.headers?.get("cookie") || "";
-      const match = cookie.match(/trips_lang=([^;]+)/);
-      lang = match ? match[1] : "ENG";
-    }
+  .handler(async ({ data }) => {
+    const lang = data.lang || getSiteLang();
     return fetchCmsPageInternal(data.slug, lang);
   });
 
 const getCmsFormServer = createServerFn({ method: "GET" })
   .validator((params: { formKey: string; lang?: string }) => params)
-  .handler(async ({ data, context }) => {
-    let lang = data.lang;
-    if (!lang) {
-      const cookie = (context as any)?.request?.headers?.get("cookie") || "";
-      const match = cookie.match(/trips_lang=([^;]+)/);
-      lang = match ? match[1] : "ENG";
-    }
+  .handler(async ({ data }) => {
+    const lang = data.lang || getSiteLang();
     return fetchCmsFormInternal(data.formKey, lang);
   });
 
@@ -792,12 +849,125 @@ const subscribeNewsletterServer = createServerFn({ method: "POST" })
     return subscribeNewsletterInternal(data);
   });
 
+const MAP_UPCOMING_SLUGS: readonly string[] = [
+  "architecture-trip-to-chicago",
+  "architecture-trip-to-helsinki-alvar-aalto",
+  "architecture-trip-to-japan-tradition-contemporary-copy",
+  "architecture-trip-to-japan-2",
+  "architectural-trip-to-brazil",
+  "a-journey-through-moroccan-architecture-rabat-casablanca-marrakech",
+  "trip-architecture-south-of-france",
+  "architecture-trip-to-argentinauruguay",
+];
+
+const MAP_COMPLETED_SLUGS: readonly string[] = [
+  "architecture-trip-to-dubai-and-abu-dhabi",
+  "architecture-trip-andalusia",
+  "trip-of-architecture-and-design-milan",
+  "venice-art-biennale-architecture-2024",
+  "study-trip-to-copenhagen-2023",
+  "workshop-for-architectours-in-venice-2023",
+  "architecture-trip-to-oslo-norway",
+  "architectural-trip-to-seattle-and-vancouver",
+  "architecture-trip-to-andalusia-an-architecture-of-the-senses",
+  "milan-salone-del-mobile",
+  "venice-biennale-architecture-2025",
+  "professional-architectural-trip-to-barcelona-uia-congress-special-architectural-tours",
+];
+
+const MAP_TRIP_SLUGS: readonly string[] = [...MAP_UPCOMING_SLUGS, ...MAP_COMPLETED_SLUGS];
+
+async function fetchMapTripsInternal(): Promise<Trip[]> {
+  const allow = new Set(MAP_TRIP_SLUGS);
+  const completed = new Set(MAP_COMPLETED_SLUGS);
+  const upcoming = new Set(MAP_UPCOMING_SLUGS);
+  let standardTrips: Trip[] = [];
+  try {
+    const res = await apiFetch<PublicTourListResponse>(
+      `/tours?site=trip&source=wordpress_import&limit=2000`,
+    );
+    standardTrips = res.data
+      .filter((item) => allow.has(item.slug))
+      .map((item) => {
+        const base = toTrip(item);
+        const staticMatch = TRIPS.find((t) => t.slug === item.slug);
+        if (upcoming.has(item.slug) && staticMatch) {
+          return {
+            ...base,
+            price: staticMatch.price ?? base.price,
+            status: (staticMatch.status ?? "Open") as "Open" | "Completed" | "Sold out",
+            // Merge departures from static data if API returned none
+            departures: (base.departures && base.departures.length > 0)
+              ? base.departures
+              : (staticMatch.departures ?? []),
+          };
+        }
+        return {
+          ...base,
+          status: completed.has(item.slug)
+            ? ("Completed" as const)
+            : normalizeTripStatus(item.status, item.returnDate ?? item.departureDate),
+        };
+      });
+  } catch {
+    standardTrips = TRIPS.filter((t) => allow.has(t.slug)).map((t) => ({
+      ...t,
+      status: completed.has(t.slug) ? ("Completed" as const) : t.status,
+    }));
+  }
+
+  const fetchedSlugs = new Set(standardTrips.map((t) => t.slug));
+  for (const slug of MAP_UPCOMING_SLUGS) {
+    if (!fetchedSlugs.has(slug)) {
+      const staticTrip = TRIPS.find((t) => t.slug === slug);
+      if (staticTrip) {
+        standardTrips.push({ ...staticTrip, status: (staticTrip.status ?? "Open") as "Open" | "Completed" | "Sold out" });
+      }
+    }
+  }
+
+  let motTrips: MotTripListItem[] = [];
+  try {
+    motTrips = await fetchMotTrips();
+  } catch {
+    motTrips = [];
+  }
+
+  const motList = [...(motTrips || [])];
+  const existingSlugs = new Set(motList.map((m) => m.slug.toLowerCase()));
+
+  for (const defMot of DEFAULT_MOT_TRIPS) {
+    if (!existingSlugs.has(defMot.slug.toLowerCase())) {
+      motList.push(defMot);
+    }
+  }
+
+  const standardSlugs = new Set(standardTrips.map((t) => t.slug.toLowerCase()));
+  const uniqueMotList = motList.filter((m) => {
+    const raw = m.slug.toLowerCase();
+    const clean = raw.replace(/^(mot-|make-your-own-trip-)/, "");
+    return !standardSlugs.has(clean) && !standardSlugs.has(raw);
+  });
+
+  const motMapTrips = uniqueMotList.map(motTripToMapTrip);
+
+  return [...standardTrips, ...motMapTrips];
+}
+
+const getMapTripsServer = createServerFn({ method: "GET" }).handler(async () => {
+  return fetchMapTripsInternal();
+});
+
 export async function fetchTrips(params: TripListParams = {}): Promise<Trip[]> {
   return getTripsServer({ data: params });
 }
 
 export async function fetchTrip(slug: string): Promise<Trip | undefined> {
   return getTripServer({ data: slug });
+}
+
+export async function fetchMapTrips(): Promise<Trip[]> {
+  return getMapTripsServer();
 }
 
 export async function fetchDestinations(): Promise<Destination[]> {
@@ -821,12 +991,12 @@ export function getLanguageFromCookie(): string {
 }
 
 export async function fetchCmsPage(slug: string, lang?: string): Promise<CmsPage | undefined> {
-  const resolvedLang = lang || getLanguageFromCookie();
+  const resolvedLang = lang || getSiteLang();
   return getCmsPageServer({ data: { slug, lang: resolvedLang } });
 }
 
 export async function fetchCmsForm(formKey: string, lang?: string): Promise<CmsForm | undefined> {
-  const resolvedLang = lang || getLanguageFromCookie();
+  const resolvedLang = lang || getSiteLang();
   return getCmsFormServer({ data: { formKey, lang: resolvedLang } });
 }
 
@@ -899,4 +1069,682 @@ export async function createInquiry(payload: InquiryPayload) {
 
 export async function subscribeNewsletter(payload: NewsletterPayload) {
   return subscribeNewsletterServer({ data: payload });
+}
+
+// ── Make Your Own Trip (MOT) Integration ──
+const MOT_API_URL = import.meta.env.VITE_API_BASE_URL
+  ? `${import.meta.env.VITE_API_BASE_URL}/mot/public`
+  : "http://localhost:8000/we-travel/api/v1/mot/public";
+
+export interface MotAddon {
+  id: string;
+  config_id: string;
+  title: string;
+  description?: string | null;
+  image_url?: string | null;
+  price: number;
+  currency: string;
+  pricing_type: "PER_PERSON" | "PER_BOOKING" | "PER_ROOM" | "PER_NIGHT";
+  category: string;
+  is_default: boolean;
+  max_quantity: number;
+  is_active: boolean;
+}
+
+export interface MotCityNight {
+  city: string;
+  country?: string | null;
+  nights: number;
+}
+
+export interface MotPackage {
+  id: string;
+  name: string;
+  price: number;
+  description?: string | null;
+  deposit_amount?: number | null;
+  currency?: string;
+  min_pax?: number | null;
+  max_pax?: number | null;
+}
+
+export interface MotItineraryDay {
+  id: string;
+  day_number: number;
+  title?: string | null;
+  body?: string | null;
+  image_url?: string | null;
+}
+
+export interface MotHighlight {
+  id: string;
+  sort_order: number;
+  title?: string | null;
+  description?: string | null;
+  image_url?: string | null;
+}
+
+export interface MotTripListItem {
+  id: string;
+  slug: string;
+  title: string;
+  destination?: string | null;
+  status: string;
+  currency: string;
+  starting_price: number;
+  min_days: number;
+  hero_image?: string | null;
+  gallery?: string[];
+}
+
+export interface MotTrip {
+  id: string;
+  slug: string;
+  title: string;
+  destination?: string | null;
+  country?: string | null;
+  summary?: string | null;
+  hero_image?: string | null;
+  gallery: string[];
+  currency: string;
+  min_days: number;
+  starting_price: number;
+  season_months: string[];
+  start_weekdays: string[];
+  booking_lead_days: number;
+  min_pax: number;
+  max_pax: number;
+  activity_level: string;
+  city_nights: MotCityNight[];
+  deposit_per_person: number;
+  pre_night_price_per_person: number;
+  booking_conditions: string[];
+  cancellation_terms: string[];
+  packages?: MotPackage[];
+  duration_flex_days?: number;
+  extra_night_land_price_per_person?: number;
+  flight_service_fee?: number;
+  flight_card_fee_percent?: number;
+  addons: MotAddon[];
+  itinerary: MotItineraryDay[];
+  highlights: MotHighlight[];
+}
+
+export interface MotAvailableDates {
+  slug: string;
+  year: number;
+  allowed_months: string[];
+  allowed_weekdays: string[];
+  min_lead_days: number;
+  available_dates: string[];
+}
+
+export interface MotQuoteBreakdown {
+  currency: string;
+  land: number;
+  hotels: number;
+  flights: number;
+  flight_fees: number;
+  addons: number;
+  pre_night: number;
+  duration_adjust: number;
+  discount: number;
+  deposit: number;
+  grand_total: number;
+  due_now: number;
+  pending_balance: number;
+}
+
+export interface MotScheduleRow {
+  name: string;
+  kind: string;
+  due_date?: string | null;
+  amount: number;
+  currency: string;
+}
+
+export interface MotQuoteResponse {
+  quote_id: string;
+  expires_at: string;
+  currency: string;
+  breakdown: MotQuoteBreakdown;
+  schedule: MotScheduleRow[];
+  warnings: string[];
+}
+
+export interface MotQuotePayload {
+  slug: string;
+  start_date: string;
+  num_pax: number;
+  room_selection?: { single: number; double: number; twin: number };
+  wants_pre_night?: boolean;
+  pre_night_date?: string;
+  selected_addons?: Array<{ addon_id: string; quantity: number }>;
+  selected_hotels?: Array<{
+    city: string;
+    hotel_id?: string;
+    name?: string;
+    nights: number;
+    price_per_night: number;
+    image_url?: string;
+    stars?: number;
+    board?: string;
+  }>;
+  selected_flight?: {
+    offer_id?: string;
+    provider?: string;
+    total_price: number;
+    summary?: string;
+  } | null;
+  flight_needed?: boolean;
+  flight_mode?: "own" | "recommended" | "arrange";
+  selected_package_id?: string;
+  duration_adjust_nights?: number;
+  payment_plan?: "full" | "deposit";
+  discount_code?: string;
+}
+
+export interface MotCheckoutPayload {
+  quote_id: string;
+  buyer_name: string;
+  buyer_email: string;
+  buyer_phone?: string;
+  passengers: Array<{
+    first_name: string;
+    last_name: string;
+    email?: string;
+    phone?: string;
+    passport_number?: string;
+    nationality?: string;
+    date_of_birth?: string;
+    address?: string;
+  }>;
+  flight_notes?: string;
+  flight_mode?: "own" | "recommended" | "arrange";
+  payment_method: "card" | "bank";
+  agree_auto_charge?: boolean;
+  authToken?: string;
+}
+
+export interface MotScheduleOut {
+  id: string;
+  sort_order: number;
+  name?: string | null;
+  kind: string;
+  due_date?: string | null;
+  amount: number;
+  currency: string;
+  status: string;
+  paid_at?: string | null;
+}
+
+export interface MotCheckoutResponse {
+  id: string;
+  reference?: string | null;
+  status: string;
+  payment_status: string;
+  currency: string;
+  grand_total: number;
+  due_now: number;
+  pending_balance: number;
+  client_secret?: string | null;
+  payment_intent_id?: string | null;
+  schedule: MotScheduleOut[];
+}
+
+export interface MotHotelResult {
+  hotel_id: string;
+  name: string;
+  stars?: number;
+  rating?: number;
+  address?: string;
+  image_url?: string;
+  room_type?: string;
+  price_per_night: number;
+  total_price?: number;
+  currency?: string;
+  cancellation_policy?: string;
+}
+
+export interface MotFlightResult {
+  offer_id?: string;
+  flight_ref?: string;
+  search_id?: string;
+  provider?: string;
+  airline?: string;
+  flight_number?: string;
+  origin?: string;
+  destination?: string;
+  departure_time?: string;
+  arrival_time?: string;
+  return_departure_time?: string | null;
+  return_arrival_time?: string | null;
+  duration?: string;
+  stops?: number;
+  cabin_class?: string;
+  baggage_included?: string;
+  is_fare_families?: boolean;
+  ticket_issue_date_limit?: string | null;
+  price_per_passenger?: number;
+  total_price?: number;
+  price?: number;
+  currency?: string;
+  summary?: string;
+  [k: string]: unknown;
+}
+
+export interface MotFlightSearchResult {
+  flights: MotFlightResult[];
+  alternatives: MotFlightResult[];
+  message: string | null;
+  search_id: string | null;
+}
+
+export interface MotAirport {
+  iata: string;
+  name?: string | null;
+  country?: string | null;
+  is_city?: boolean;
+  is_train_or_bus?: boolean;
+}
+
+export interface MotFlightLeg {
+  origin: string;
+  destination: string;
+  departure_date: string;
+}
+
+export interface MotFlightPaxInput {
+  adults: number;
+  children?: number;
+  youths?: number;
+  infants?: number;
+  adult_residents?: number;
+  child_residents?: number;
+  youth_residents?: number;
+  infant_residents?: number;
+}
+
+export const DEFAULT_MOT_TRIPS: MotTripListItem[] = [
+  {
+    id: "mot-southern-france",
+    slug: "southern-france",
+    title: "Sur de Francia — de Marsella a Firminy",
+    destination: "Marsella, Firminy y Ronchamp",
+    status: "active",
+    currency: "EUR",
+    starting_price: 1490,
+    min_days: 4,
+    hero_image: "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
+  },
+  {
+    id: "mot-lyon-and-basel",
+    slug: "lyon-and-basel",
+    title: "Lyon y Basilea — Le Corbusier y el Rin",
+    destination: "Lyon, La Tourette y Basilea",
+    status: "active",
+    currency: "EUR",
+    starting_price: 1850,
+    min_days: 5,
+    hero_image: "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
+  },
+];
+
+export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
+  "southern-france": {
+    id: "mot-southern-france",
+    slug: "southern-france",
+    title: "Sur de Francia — de Marsella a Firminy",
+    destination: "Marsella, Firminy y Ronchamp",
+    country: "Francia",
+    summary: "Descubre obras maestras icónicas de Le Corbusier y maestros modernos franceses a lo largo de la costa mediterránea por Provenza y Firminy.",
+    hero_image: "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
+    gallery: [
+      "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
+      "https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=1200&q=80",
+    ],
+    currency: "EUR",
+    min_days: 4,
+    starting_price: 1490,
+    season_months: ["May", "Jun", "Jul", "Aug", "Sep", "Oct"],
+    start_weekdays: ["Mon", "Thu"],
+    booking_lead_days: 14,
+    min_pax: 2,
+    max_pax: 16,
+    activity_level: "Moderado",
+    city_nights: [
+      { city: "Marsella", nights: 2 },
+      { city: "Firminy", nights: 2 },
+    ],
+    deposit_per_person: 300,
+    pre_night_price_per_person: 150,
+    booking_conditions: ["Cancelación flexible hasta 30 días antes de la salida."],
+    cancellation_terms: ["Reembolso completo menos depósito hasta 30 días antes del inicio."],
+    packages: [
+      { id: "pkg-std", name: "Paquete Estándar", description: "Hoteles de 4 estrellas y visitas arquitectónicas guiadas", price: 1490 },
+    ],
+    addons: [],
+    itinerary: [
+      { id: "day-1", day_number: 1, title: "Llegada a Marsella y Unité d'Habitation", body: "Check-in en el hotel y visita a la famosa Cité Radieuse de Le Corbusier." },
+      { id: "day-2", day_number: 2, title: "Arquitectura de Marsella y MuCEM", body: "Visita guiada al MuCEM y a las intervenciones arquitectónicas del puerto viejo." },
+      { id: "day-3", day_number: 3, title: "Viaje a Firminy y Complejo Le Corbusier", body: "Descubre el mayor conjunto arquitectónico de Le Corbusier en Europa." },
+      { id: "day-4", day_number: 4, title: "Excursión a la Capilla de Ronchamp y Salida", body: "Visita a Notre Dame du Haut en Ronchamp antes del traslado de salida." },
+    ],
+    highlights: [
+      { id: "h-1", sort_order: 1, title: "Unité d'Habitation Marsella", description: "La pionera ciudad vertical de vivienda moderna de Le Corbusier." },
+      { id: "h-2", sort_order: 2, title: "Complejo Firminy-Vert", description: "El mayor sitio urbano de Le Corbusier en Europa incluyendo la Iglesia de San Pedro." },
+    ],
+  },
+  "lyon-and-basel": {
+    id: "mot-lyon-and-basel",
+    slug: "lyon-and-basel",
+    title: "Lyon y Basilea — Le Corbusier y el Rin",
+    destination: "Lyon, La Tourette y Basilea",
+    country: "Francia / Suiza",
+    summary: "Explora el Convento de Sainte Marie de La Tourette, el Vitra Design Campus en Weil am Rhein y joyas de la arquitectura contemporánea de Basilea.",
+    hero_image: "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
+    gallery: [
+      "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
+    ],
+    currency: "EUR",
+    min_days: 5,
+    starting_price: 1850,
+    season_months: ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct"],
+    start_weekdays: ["Mon", "Wed"],
+    booking_lead_days: 14,
+    min_pax: 2,
+    max_pax: 16,
+    activity_level: "Moderado",
+    city_nights: [
+      { city: "Lyon", nights: 2 },
+      { city: "Basilea", nights: 3 },
+    ],
+    deposit_per_person: 350,
+    pre_night_price_per_person: 180,
+    booking_conditions: ["Cancelación flexible hasta 30 días antes de la salida."],
+    cancellation_terms: ["Reembolso completo menos depósito hasta 30 días antes del inicio."],
+    packages: [
+      { id: "pkg-std", name: "Paquete Estándar", description: "Hoteles de 4 estrellas, entrada al Vitra Campus y visitas guiadas", price: 1850 },
+    ],
+    addons: [],
+    itinerary: [
+      { id: "day-1", day_number: 1, title: "Llegada a Lyon y Casco Antiguo", body: "Check-in en el hotel de Lyon y paseo de orientación." },
+      { id: "day-2", day_number: 2, title: "Convento Sainte Marie de La Tourette", body: "Excursión de día completo al monasterio obra maestra de Le Corbusier en Éveux." },
+      { id: "day-3", day_number: 3, title: "Traslado a Basilea y Paseo por el Rin", body: "Viaje escénico en tren cruzando la frontera hacia Basilea, Suiza." },
+      { id: "day-4", day_number: 4, title: "Vitra Design Campus y Weil am Rhein", body: "Explora edificios de Frank Gehry, Zaha Hadid, Herzog & de Meuron y Tadao Ando." },
+      { id: "day-5", day_number: 5, title: "Arquitectura Contemporánea de Basilea y Salida", body: "Visita a la Fondation Beyeler y al Kunstmuseum Basel antes de la salida." },
+    ],
+    highlights: [
+      { id: "h-1", sort_order: 1, title: "Convento de La Tourette", description: "El monasterio brutalista dominico de Le Corbusier." },
+      { id: "h-2", sort_order: 2, title: "Vitra Campus", description: "Parque arquitectónico de nivel mundial con arquitectos de renombre internacional." },
+    ],
+  },
+};
+
+export function motTripToMapTrip(mot: MotTripListItem): Trip {
+  const destination = mot.destination || mot.title || "Viaje de arquitectura a medida";
+  return {
+    slug: mot.slug.startsWith("make-your-own-trip") || mot.slug.startsWith("mot")
+      ? mot.slug
+      : `mot-${mot.slug}`,
+    destination: mot.title || destination,
+    country: mot.destination || "Internacional",
+    image: mot.hero_image || "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
+    month: "Fechas flexibles",
+    dates: "Elija sus fechas",
+    price: mot.starting_price
+      ? `Desde €${Math.round(mot.starting_price)}`
+      : "Bajo petición",
+    status: "Open",
+    duration: `${mot.min_days || 3}+ días`,
+    departures: [],
+  };
+}
+
+async function motFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${MOT_API_URL}${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const detail = Array.isArray(body?.detail)
+      ? body.detail.map((d: { msg?: string }) => d?.msg ?? "").join("; ")
+      : body?.detail;
+    throw new Error(detail || body?.error || `Request failed with status ${res.status}`);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+export function normalizeMotSlug(slug: string): string {
+  if (!slug) return "";
+  const s = slug.toLowerCase().replace(/^(mot-|make-your-own-trip-|make-your-own-trip\/)/, "").trim();
+  if (s === "sur-de-francia" || s === "sud-de-la-france" || s === "trip-architecture-south-of-france" || s === "southern-france") {
+    return "southern-france";
+  }
+  if (s === "lyon-y-basilea" || s === "lyon-et-bale" || s === "lyon-et-bâle" || s === "lyon-and-basel") {
+    return "lyon-and-basel";
+  }
+  return s;
+}
+
+const MOT_MONTH_MAP: Record<string, number> = {
+  jan: 0, january: 0, ene: 0, enero: 0, janv: 0, janvier: 0,
+  feb: 1, february: 1, febr: 1, febrero: 1, fevr: 1, fevrier: 1,
+  mar: 2, march: 2, marzo: 2, mars: 2,
+  apr: 3, april: 3, abr: 3, abril: 3, avr: 3, avril: 3,
+  may: 4, mayo: 4, mai: 4,
+  jun: 5, june: 5, junio: 5, juin: 5,
+  jul: 6, july: 6, julio: 6, juil: 6, juillet: 6,
+  aug: 7, august: 7, ago: 7, agosto: 7, aout: 7,
+  sep: 8, september: 8, septiembre: 8, sept: 8, septembre: 8,
+  oct: 9, october: 9, octubre: 9, octobre: 9,
+  nov: 10, november: 10, noviembre: 10, novembre: 10,
+  dec: 11, december: 11, dic: 11, diciembre: 11, decembre: 11,
+};
+
+const MOT_WEEKDAY_MAP: Record<string, number> = {
+  sun: 0, sunday: 0, dom: 0, domingo: 0, dim: 0, dimanche: 0,
+  mon: 1, monday: 1, lun: 1, lunes: 1, lundi: 1,
+  tue: 2, tuesday: 2, mar: 2, martes: 2, mardi: 2,
+  wed: 3, wednesday: 3, mie: 3, miercoles: 3, mer: 3, mercredi: 3,
+  thu: 4, thursday: 4, jue: 4, jueves: 4, jeu: 4, jeudi: 4,
+  fri: 5, friday: 5, vie: 5, viernes: 5, ven: 5, vendredi: 5,
+  sat: 6, saturday: 6, sab: 6, sabado: 6, sam: 6, samedi: 6,
+};
+
+export function computeAvailableDatesForTrip(trip: MotTrip, targetYear?: number): string[] {
+  const allowedMonthNums = new Set<number>();
+  for (const m of trip.season_months || []) {
+    const key = m.toLowerCase().slice(0, 3);
+    if (MOT_MONTH_MAP[key] !== undefined) {
+      allowedMonthNums.add(MOT_MONTH_MAP[key]);
+    }
+  }
+  if (allowedMonthNums.size === 0) {
+    for (let i = 0; i < 12; i++) allowedMonthNums.add(i);
+  }
+
+  const allowedWeekdayNums = new Set<number>();
+  for (const w of trip.start_weekdays || []) {
+    const key = w.toLowerCase().slice(0, 3);
+    if (MOT_WEEKDAY_MAP[key] !== undefined) {
+      allowedWeekdayNums.add(MOT_WEEKDAY_MAP[key]);
+    }
+  }
+  if (allowedWeekdayNums.size === 0) {
+    allowedWeekdayNums.add(1);
+    allowedWeekdayNums.add(4);
+  }
+
+  const leadDays = trip.booking_lead_days ?? 14;
+  const now = new Date();
+  const earliestDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + leadDays);
+  
+  const currentYear = now.getFullYear();
+  const years = targetYear ? [targetYear] : [currentYear, currentYear + 1];
+
+  const results: string[] = [];
+  for (const y of years) {
+    for (let m = 0; m < 12; m++) {
+      if (!allowedMonthNums.has(m)) continue;
+      const daysInMonth = new Date(y, m + 1, 0).getDate();
+      for (let d = 1; d <= daysInMonth; d++) {
+        const testDate = new Date(y, m, d);
+        if (testDate < earliestDate) continue;
+        if (allowedWeekdayNums.has(testDate.getDay())) {
+          const mStr = String(m + 1).padStart(2, "0");
+          const dStr = String(d).padStart(2, "0");
+          results.push(`${y}-${mStr}-${dStr}`);
+        }
+      }
+    }
+  }
+  return results;
+}
+
+export async function fetchMotTrips(): Promise<MotTripListItem[]> {
+  let list: MotTripListItem[] = [];
+  try {
+    const rows = await apiFetch<MotTripListItem[]>(
+      "/mot/public/trips",
+      undefined,
+      WE_TRAVEL_API_ROOT_URL,
+    );
+    if (rows && rows.length > 0) {
+      list = rows.map((r) => ({
+        ...r,
+        hero_image: r.hero_image ? fixImageUrl(r.hero_image) : r.hero_image,
+        gallery: (r.gallery ?? []).map((u) => fixImageUrl(u)),
+      }));
+    }
+  } catch (error) {
+    console.warn("[fetchMotTrips] failed:", error);
+  }
+
+  const existingSlugs = new Set(list.map((m) => normalizeMotSlug(m.slug)));
+  for (const def of DEFAULT_MOT_TRIPS) {
+    const cleanDefSlug = normalizeMotSlug(def.slug);
+    if (!existingSlugs.has(cleanDefSlug)) {
+      list.push(def);
+      existingSlugs.add(cleanDefSlug);
+    }
+  }
+
+  return list;
+}
+
+export async function fetchMotTripDetail(slug: string): Promise<MotTrip | undefined> {
+  if (!slug) return undefined;
+  const normalizedSlug = normalizeMotSlug(slug);
+  const cleanSlug = slug.replace(/^mot-/, "");
+  try {
+    const t = await apiFetch<MotTrip>(
+      `/mot/public/trips/${encodeURIComponent(normalizedSlug)}`,
+      undefined,
+      WE_TRAVEL_API_ROOT_URL,
+    ).catch(() => apiFetch<MotTrip>(
+      `/mot/public/trips/${encodeURIComponent(cleanSlug)}`,
+      undefined,
+      WE_TRAVEL_API_ROOT_URL,
+    )).catch(() => apiFetch<MotTrip>(
+      `/mot/public/trips/${encodeURIComponent(slug)}`,
+      undefined,
+      WE_TRAVEL_API_ROOT_URL,
+    ));
+    if (t) {
+      return {
+        ...t,
+        hero_image: t.hero_image ? fixImageUrl(t.hero_image) : t.hero_image,
+        gallery: (t.gallery ?? []).map((u) => fixImageUrl(u)),
+        itinerary: (t.itinerary ?? []).map((d) => ({
+          ...d,
+          image_url: d.image_url ? fixImageUrl(d.image_url) : d.image_url,
+        })),
+        highlights: (t.highlights ?? []).map((h) => ({
+          ...h,
+          image_url: h.image_url ? fixImageUrl(h.image_url) : h.image_url,
+        })),
+        addons: (t.addons ?? []).map((a) => ({
+          ...a,
+          image_url: a.image_url ? fixImageUrl(a.image_url) : a.image_url,
+        })),
+      };
+    }
+  } catch (error) {
+    console.warn(`[fetchMotTripDetail] no MOT trip "${slug}":`, error);
+  }
+  return DEFAULT_MOT_TRIP_DETAILS[normalizedSlug] ?? DEFAULT_MOT_TRIP_DETAILS[cleanSlug] ?? DEFAULT_MOT_TRIP_DETAILS[slug];
+}
+
+export const fetchMotTrip = fetchMotTripDetail;
+
+export async function fetchMotAvailableDates(slug: string, year?: number): Promise<MotAvailableDates> {
+  return motFetch<MotAvailableDates>(
+    `/trips/${encodeURIComponent(slug)}/available-dates${year ? `?year=${year}` : ""}`,
+  );
+}
+
+export async function searchMotHotels(payload: {
+  city: string;
+  checkin: string;
+  checkout: string;
+  guests: number;
+  rooms: number;
+}): Promise<MotHotelResult[]> {
+  const r = await motFetch<{ hotels: MotHotelResult[] }>("/hotels/search", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return r.hotels || [];
+}
+
+export async function searchMotFlights(payload: {
+  legs: MotFlightLeg[];
+  pax: MotFlightPaxInput;
+  return_date?: string;
+  one_way?: boolean;
+  direct_only?: boolean;
+  low_cost?: boolean;
+  multi_destination?: boolean;
+}): Promise<MotFlightSearchResult> {
+  const r = await motFetch<MotFlightSearchResult>("/flights/search", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return {
+    flights: r.flights || [],
+    alternatives: r.alternatives || [],
+    message: r.message ?? null,
+    search_id: r.search_id ?? null,
+  };
+}
+
+export async function searchMotAirports(q: string): Promise<MotAirport[]> {
+  if (!q || q.trim().length < 2) return [];
+  return motFetch<MotAirport[]>(`/flights/airports?q=${encodeURIComponent(q.trim())}&limit=20`);
+}
+
+export async function requestMotQuote(payload: MotQuotePayload): Promise<MotQuoteResponse> {
+  return motFetch<MotQuoteResponse>("/quote", { method: "POST", body: JSON.stringify(payload) });
+}
+
+export async function createMotBooking(payload: MotCheckoutPayload): Promise<MotCheckoutResponse> {
+  const { authToken, ...body } = payload;
+  return motFetch<MotCheckoutResponse>("/checkout", {
+    method: "POST",
+    headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+    body: JSON.stringify(body),
+  });
+}
+
+export async function confirmMotPayment(
+  bookingId: string,
+  paymentIntentId: string,
+): Promise<MotCheckoutResponse> {
+  return motFetch<MotCheckoutResponse>("/checkout/confirm", {
+    method: "POST",
+    body: JSON.stringify({ booking_id: bookingId, payment_intent_id: paymentIntentId }),
+  });
 }

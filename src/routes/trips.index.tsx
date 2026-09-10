@@ -8,8 +8,6 @@ import { usePageZoom } from "@/lib/usePageZoom";
 type TripsSearch = { region?: string };
 
 export const Route = createFileRoute("/trips/")({
-  // Trip content is edited live from the CRM, so cached loader data must not be
-  // reused across visits — otherwise edits don't show up until a hard refresh.
   staleTime: 0,
   loader: async () => {
     const [trips, destinations] = await Promise.all([fetchTrips(), fetchDestinations()]);
@@ -20,10 +18,10 @@ export const Route = createFileRoute("/trips/")({
   }),
   head: () => ({
     meta: [
-      { title: "Trips — Artchitectours" },
-      { name: "description", content: "Architectural trips curated by architects across the world." },
-      { property: "og:title", content: "Trips — Artchitectours" },
-      { property: "og:description", content: "Architectural trips curated by architects." },
+      { title: "Viajes — Artchitectours" },
+      { name: "description", content: "Viajes de arquitectura comisariados por arquitectos en todo el mundo." },
+      { property: "og:title", content: "Viajes — Artchitectours" },
+      { property: "og:description", content: "Viajes de arquitectura comisariados por arquitectos." },
     ],
   }),
   component: TripsIndex,
@@ -44,10 +42,10 @@ function TripsIndex() {
       <section id="destinations">
         <div className="px-6 md:px-10 py-8 border-b border-[var(--ink)] flex items-end justify-between flex-wrap gap-4">
           <h2 className="text-3xl md:text-5xl font-bold uppercase leading-[0.95]">
-            {activeRegion ? activeRegion.name : "All Destinations"}
+            {activeRegion ? activeRegion.name : "Todos los Destinos"}
           </h2>
           <span className="text-[11px] tracking-[0.22em] uppercase">
-            {headingCount} {headingCount === 1 ? "trip" : "trips"}{activeRegion ? "" : " / 2026"}
+            {headingCount} {headingCount === 1 ? "viaje" : "viajes"}{activeRegion ? "" : " / 2026"}
           </span>
         </div>
         {regionsToShow.map((region, i) => {
@@ -64,7 +62,7 @@ function TripsIndex() {
                     {region.name}
                   </h3>
                   <span className="shrink-0 text-[11px] tracking-[0.22em] uppercase border border-[var(--ink)] bg-[var(--paper)] px-3 py-1.5">
-                    {trips.length} {trips.length === 1 ? "trip" : "trips"}
+                    {trips.length} {trips.length === 1 ? "viaje" : "viajes"}
                   </span>
                 </div>
               )}
@@ -85,7 +83,7 @@ function TripsIndex() {
               to="/trips"
               className="bg-[var(--ink)] text-white font-bold px-6 py-3 text-[11px] tracking-[0.22em] uppercase hover:bg-[oklch(0.25_0_0)] transition-colors"
             >
-              View all destinations
+              Ver todos los destinos
             </Link>
           </div>
         )}

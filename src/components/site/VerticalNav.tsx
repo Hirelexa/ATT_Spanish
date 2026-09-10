@@ -9,41 +9,44 @@ export type NavItem = { label: string; to: string; sub?: NavSubItem[] };
 
 export const DEFAULT_NAV: NavItem[] = [
   {
-    label: "TRIPS ·",
+    label: "VIAJES ·",
     to: "/trips",
     sub: [
-      { label: "Next Departures", to: "/trips/next-departures" },
-      { label: "Destinations", to: "/destinations" },
-      { label: "Create Your Trip", to: "/contact", hash: "form" },
+      { label: "Próximas Salidas", to: "/trips/next-departures" },
+      { label: "Destinos", to: "/destinations" },
+      { label: "Diseña Tu Viaje", to: "/make-your-own-trip" },
     ],
   },
   {
-    label: "TRAVEL SERVICES ·",
+    label: "SERVICIOS ·",
     to: "/services",
     sub: [
-      { label: "Group Trips", to: "/services", search: { service: "group-trips" } },
-      { label: "Custom Itineraries", to: "/services", search: { service: "custom-itineraries" } },
-      { label: "Corporate Journeys", to: "/services", search: { service: "corporate" } },
+      { label: "Viajes en Grupo", to: "/services", search: { service: "group-trips" } },
+      { label: "Itinerarios a Medida", to: "/services", search: { service: "custom-itineraries" } },
+      { label: "Viajes Corporativos", to: "/services", search: { service: "corporate" } },
     ],
   },
   {
-    label: "ABOUT US ·",
+    label: "SOBRE NOSOTROS ·",
     to: "/about",
     sub: [
-      { label: "Our Mission", to: "/about", hash: "mission" },
-      { label: "Global Network", to: "/about", hash: "network" },
-      { label: "Reviews", to: "/about", hash: "reviews" },
-      { label: "CSR", to: "/about", hash: "csr" },
+      { label: "Agencia", to: "/about", hash: "agency" },
+      { label: "Cliente", to: "/about", hash: "client" },
+      { label: "Condiciones de Reserva", to: "/about", hash: "conditions" },
+      { label: "Nuestra Misión", to: "/about", hash: "mission" },
+      { label: "Red Global", to: "/about", hash: "network" },
+      { label: "Opiniones", to: "/about", hash: "reviews" },
+      { label: "RSC", to: "/about", hash: "csr" },
     ],
   },
   {
-    label: "CONTACT ·",
+    label: "CONTACTO ·",
     to: "/contact",
     sub: [
-      { label: "Get In Touch", to: "/contact", hash: "form" },
-      { label: "Social Media", to: "/contact", hash: "social" },
-      { label: "Artchitectours Passport", to: "/contact", hash: "passport" },
-      { label: "Subscribe Newsletter", to: "/contact", hash: "newsletter" },
+      { label: "Contacto", to: "/contact", hash: "form" },
+      { label: "Redes Sociales", to: "/contact", hash: "social" },
+      { label: "Pasaporte Artchitectours", to: "/contact", hash: "passport" },
+      { label: "Boletín Informativo", to: "/contact", hash: "newsletter" },
     ],
   },
 ];
@@ -58,8 +61,6 @@ export function VerticalNav({
   collapsible?: boolean;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  // Always start expanded so server and first client render match; the
-  // persisted preference is applied client-only, after hydration.
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -77,14 +78,14 @@ export function VerticalNav({
 
   return (
     <nav
-      aria-label="Primary"
+      aria-label="Navegación principal"
       className={"hidden md:flex shrink-0 border-l border-[var(--ink)] self-start sticky top-0 h-[133.334vh] z-30 " + className}
     >
       {collapsible && (
         <button
           type="button"
           onClick={toggle}
-          aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
+          aria-label={collapsed ? "Expandir navegación" : "Contraer navegación"}
           aria-expanded={!collapsed}
           className="flex w-[40px] md:w-[48px] shrink-0 items-center justify-center border-r border-[var(--ink)] bg-[var(--paper)] hover:bg-[#FF5A4E]/10 transition-colors z-10 cursor-pointer group"
         >
@@ -106,8 +107,7 @@ export function VerticalNav({
         style={collapsible ? { maxWidth: collapsed ? 0 : items.length * 80 + 40 } : undefined}
       >
         {items.map((it) => {
-          const active =
-            pathname === it.to || (it.to !== "/" && pathname.startsWith(it.to));
+          const active = pathname === it.to || (it.to !== "/" && pathname.startsWith(it.to));
           return (
             <div
               key={it.to}
@@ -127,7 +127,7 @@ export function VerticalNav({
               </Link>
 
               {it.sub && it.sub.length > 0 && (
-                <div className="pointer-events-none absolute right-full top-[290px] z-40 pr-4 flex flex-col items-end gap-2 opacity-0 transition-opacity duration-200 ease-out group-hover:opacity-100 group-focus-within:opacity-100 group-hover:pointer-events-auto group-focus-within:pointer-events-auto">
+                <div className="pointer-events-none absolute right-0 top-[290px] z-40 pr-2 flex flex-col items-end gap-2 opacity-0 transition-opacity duration-200 ease-out group-hover:opacity-100 group-focus-within:opacity-100 group-hover:pointer-events-auto group-focus-within:pointer-events-auto">
                   {it.sub.map((s) => (
                     <Link
                       key={s.label}
@@ -153,7 +153,7 @@ export function MobileNav({ items = DEFAULT_NAV }: { items?: NavItem[] }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
     <nav
-      aria-label="Primary mobile"
+      aria-label="Navegación móvil principal"
       className="md:hidden flex overflow-x-auto border-b border-[var(--ink)] bg-[var(--paper)]"
     >
       {items.map((it) => {

@@ -1,0 +1,144 @@
+import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
+import { PageFrame } from "@/components/site/PageFrame";
+import { MotTripHeader } from "@/components/site/MotTripHeader";
+import { TripGridDetail, type DetailedItem } from "@/components/site/TripGridDetail";
+import type { Trip } from "@/components/site/TripCard";
+import { fetchMotTripDetail, type MotTrip } from "@/lib/api";
+
+export const Route = createFileRoute("/make-your-own-trip/$slug/")({
+  staleTime: 0,
+  gcTime: 0,
+  loader: async ({ params }) => {
+    const trip = await fetchMotTripDetail(params.slug);
+    if (!trip) throw notFound();
+    return { trip };
+  },
+  head: ({ loaderData }) => {
+    if (!loaderData) return { meta: [{ title: "Viaje no encontrado — Artchitectours" }] };
+    const { trip } = loaderData;
+    return {
+      meta: [
+        { title: `${trip.title} — Viaje a Medida — Artchitectours` },
+        { name: "description", content: trip.summary?.slice(0, 160) ?? `Personaliza y reserva ${trip.title}.` },
+      ],
+    };
+  },
+  component: MotLanding,
+  notFoundComponent: () => (
+    <PageFrame>
+      <div className="p-10 uppercase tracking-[0.22em] font-mono">Viaje no encontrado</div>
+    </PageFrame>
+  ),
+});
+
+const MON = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+
+function seasonLabel(months: string[]): string {
+  if (!months.length) return "Todo el año";
+  const idx = (m: string) => MON.indexOf(m.slice(0, 3));
+  const sorted = [...months].sort((a, b) => idx(a) - idx(b));
+  return sorted.length === 1
+    ? sorted[0].slice(0, 3)
+    : `${sorted[0].slice(0, 3)} – ${sorted[sorted.length - 1].slice(0, 3)}`;
+}
+
+function toTripShape(m: MotTrip): Trip {
+  const pkgs = m.packages ?? [];
+  const cheapest = pkgs.length
+    ? Math.min(...pkgs.map((p) => p.price).filter((n) => n > 0))
+    : m.starting_price;
+  const price = cheapest > 0 ? `${m.currency === "USD" ? "$" : "€"}${Math.round(cheapest)}` : "A consultar";
+  return {
+    slug: m.slug,
+    destination: m.title,
+    country: m.country ?? m.destination ?? "",
+    image: m.hero_image ?? m.gallery[0] ?? "",
+    gallery: m.gallery ?? [],
+    month: "",
+    dates: seasonLabel(m.season_months),
+    price,
+    status: "Open",
+    duration: `${m.min_days}+ días`,
+    participants: `${m.min_pax}-${m.max_pax}`,
+    intro: m.summary ?? undefined,
+    program: m.itinerary.map((d) => ({
+      date: `Día ${d.day_number}`,
+      title: d.title ?? "",
+      body: d.body ?? "",
+      images: d.image_url ? [d.image_url] : undefined,
+    })),
+    highlights: m.highlights.map((h) =>
+      [h.title, h.description].filter(Boolean).join(" — "),
+    ),
+    hotels: m.city_nights.map((c) => `${c.nights} noche${c.nights === 1 ? "" : "s"} en ${c.city}`),
+    included: [],
+    notIncluded: [],
+    bookingConditions: m.booking_conditions ?? [],
+    cancellation: m.cancellation_terms ?? [],
+    addons: m.addons.map((a) => `${a.title}: ${m.currency === "USD" ? "$" : "€"}${Math.round(a.price)}`),
+    packages: pkgs.map((p) => ({
+      id: p.id,
+      name: p.name,
+      price: p.price,
+      currency: p.currency ?? m.currency,
+      description: p.description ?? null,
+      depositAmount: p.deposit_amount ?? null,
+      min_pax: p.min_pax ?? null,
+      max_pax: p.max_pax ?? null,
+    })),
+    departures: [],
+    bookingCtaLabel: "Personalizar y Reservar",
+  } as Trip;
+}
+
+function MotLanding() {
+  const { trip } = Route.useLoaderData();
+  const navigate = useNavigate();
+  const goBook = () =>
+    navigate({ to: "/make-your-own-trip/$slug/book", params: { slug: trip.slug } });
+
+  const mapped = toTripShape(trip);
+  const pkgPrices = (trip.packages ?? []).map((p) => p.price).filter((n) => n > 0);
+  const headerStartingPrice = pkgPrices.length ? Math.min(...pkgPrices) : trip.starting_price;
+  const highlightsDetailed: DetailedItem[] = trip.highlights.map((h) => ({
+    text: [h.title, h.description].filter(Boolean).join(" — "),
+    image: h.image_url ?? null,
+  }));
+  const addonsDetailed: DetailedItem[] = trip.addons.map((a) => ({
+    text: `${a.title}: ${trip.currency === "USD" ? "$" : "€"}${Math.round(a.price)}`,
+    image: a.image_url ?? null,
+  }));
+
+  return (
+    <PageFrame showBackButton backButtonFallback="/make-your-own-trip">
+      <div className="bg-[var(--coral)] text-[var(--paper)] border-b border-[var(--ink)] overflow-hidden h-[36px] md:h-[42px] flex items-center">
+        <div className="marquee-fast text-[12px] md:text-[13px] tracking-[0.22em] uppercase font-bold px-3">
+          <span>{trip.title.toUpperCase()} · VIAJE A MEDIDA · ELIGE TUS FECHAS · SELECCIONA HOTELES · </span>
+          <span aria-hidden>{trip.title.toUpperCase()} · VIAJE A MEDIDA · ELIGE TUS FECHAS · SELECCIONA HOTELES · </span>
+        </div>
+      </div>
+
+      <MotTripHeader
+        minDays={trip.min_days}
+        startingPrice={headerStartingPrice}
+        seasonMonths={trip.season_months}
+        startWeekdays={trip.start_weekdays}
+        minPax={trip.min_pax}
+        maxPax={trip.max_pax}
+        activityLevel={trip.activity_level}
+        cityNights={trip.city_nights}
+        onCustomizeClick={goBook}
+      />
+
+      <div className="p-4 md:p-8 bg-[var(--paper)] border-b border-[var(--ink)]">
+        <TripGridDetail
+          key={trip.slug}
+          trip={mapped}
+          onProceedToBudget={goBook}
+          highlightsDetailed={highlightsDetailed}
+          addonsDetailed={addonsDetailed}
+        />
+      </div>
+    </PageFrame>
+  );
+}

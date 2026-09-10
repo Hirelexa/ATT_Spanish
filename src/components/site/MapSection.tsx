@@ -4,7 +4,6 @@ import { motion, AnimatePresence } from "motion/react";
 import {
   Compass,
   ArrowRight,
-  X,
   ZoomIn,
   ZoomOut,
   RotateCcw,
@@ -17,23 +16,140 @@ import type { Trip } from "./TripCard";
 import { getTripStatusLabel } from "./TripCard";
 
 const MSG =
-  "DARE TO LIVE A DIFFERENT EXPERIENCE · YOU SEE THE WORLD DIFFERENTLY · ARCHITECTURE IS TO BE EXPERIENCED · EXPLORE THE WORLD'S ARCHITECTURE";
+  "ATRÉVETE A VIVIR UNA EXPERIENCIA DIFERENTE · VES EL MUNDO DE OTRA MANERA · LA ARQUITECTURA SE VIVE · EXPLORA LA ARQUITECTURA DEL MUNDO";
 const FOOT =
-  "· TRIPS DESIGNED BY ARCHITECTS FOR ARCHITECTS · THE WORLD IS NOT JUST TO BE VISITED; IT IS TO BE UNDERSTOOD, LIVED, AND ENVISIONED ·";
+  "· VIAJES DISEÑADOS POR ARQUITECTOS PARA ARQUITECTOS · EL MUNDO NO ES SÓLO PARA VISITARLO; ES PARA COMPRENDERLO, VIVIRLO Y ENVISIONARLO ·";
+
+export type MapTripStatusCategory = "open" | "completed" | "catalog" | "customize";
+
+export function getTripStatusCategory(trip: Trip): MapTripStatusCategory {
+  const cta = (trip.bookingCtaLabel || "").toLowerCase();
+  const status = (trip.status || "").toLowerCase();
+  const slug = (trip.slug || "").toLowerCase();
+  const priceRaw = (trip.price || "").trim().toLowerCase();
+  const isOnRequestPrice =
+    !trip.price ||
+    priceRaw === "on request" ||
+    priceRaw === "a petición" ||
+    priceRaw === "a peticion" ||
+    priceRaw === "bajo petición" ||
+    priceRaw === "sur demande";
+
+  // 1. Customize & Book (Green)
+  if (
+    cta.includes("customize") ||
+    cta.includes("personalizar") ||
+    status.includes("customize") ||
+    slug.includes("make-your-own") ||
+    slug.startsWith("mot")
+  ) {
+    return "customize";
+  }
+
+  // 2. Complete / Completed (Grey)
+  if (
+    status === "completed" ||
+    status === "complete" ||
+    status === "sold out" ||
+    status === "completado" ||
+    status === "past"
+  ) {
+    return "completed";
+  }
+
+  // 3. If status is explicitly "Open" with a real price, always show as open (orange)
+  if (status === "open" && !isOnRequestPrice) {
+    return "open";
+  }
+
+  // 4. Catalog Trips (Blue) — only when no confirmed open departure
+  if (
+    status === "dates on request" ||
+    status === "catalog" ||
+    status === "on request" ||
+    status === "a petición" ||
+    status === "a peticion" ||
+    status === "fechas a petición" ||
+    isOnRequestPrice ||
+    getTripStatusLabel(trip) === "On Request" ||
+    getTripStatusLabel(trip) === "A petición"
+  ) {
+    return "catalog";
+  }
+
+  // 5. Open (Orange)
+  return "open";
+}
+
+export const STATUS_CATEGORY_STYLES: Record<
+  MapTripStatusCategory,
+  {
+    label: string;
+    dotClass: string;
+    ringClass: string;
+    ringActiveClass: string;
+    badgeTextClass: string;
+    cardBannerBg: string;
+    cardBannerLabel: string;
+    cardBtnLabel: string;
+  }
+> = {
+  open: {
+    label: "Abiertos",
+    dotClass: "bg-[#f05d3b]",
+    ringClass: "bg-[#f05d3b]/25 group-hover:w-8 group-hover:h-8 group-hover:bg-[#f05d3b]/45",
+    ringActiveClass: "w-10 h-10 bg-[#f05d3b]/45 animate-ping",
+    badgeTextClass: "text-[#f05d3b]",
+    cardBannerBg: "bg-[#f05d3b]",
+    cardBannerLabel: "VIAJE PROGRAMADO",
+    cardBtnLabel: "RESERVAR VIAJE",
+  },
+  completed: {
+    label: "Completados",
+    dotClass: "bg-neutral-500",
+    ringClass: "bg-neutral-400/20 group-hover:w-7 group-hover:h-7 group-hover:bg-neutral-400/35",
+    ringActiveClass: "w-10 h-10 bg-neutral-500/40 animate-ping",
+    badgeTextClass: "text-neutral-400",
+    cardBannerBg: "bg-neutral-800",
+    cardBannerLabel: "COMPLETADO",
+    cardBtnLabel: "VER VIAJE",
+  },
+  catalog: {
+    label: "Viajes del Catálogo",
+    dotClass: "bg-blue-600",
+    ringClass: "bg-blue-500/25 group-hover:w-8 group-hover:h-8 group-hover:bg-blue-600/45",
+    ringActiveClass: "w-10 h-10 bg-blue-600/45 animate-ping",
+    badgeTextClass: "text-blue-500",
+    cardBannerBg: "bg-blue-600",
+    cardBannerLabel: "FECHAS A PETICIÓN",
+    cardBtnLabel: "SOLICITAR VIAJE",
+  },
+  customize: {
+    label: "Diseña Tu Viaje",
+    dotClass: "bg-emerald-600",
+    ringClass: "bg-emerald-500/25 group-hover:w-8 group-hover:h-8 group-hover:bg-emerald-600/45",
+    ringActiveClass: "w-10 h-10 bg-emerald-600/45 animate-ping",
+    badgeTextClass: "text-emerald-500",
+    cardBannerBg: "bg-emerald-600",
+    cardBannerLabel: "ITINERARIO A MEDIDA",
+    cardBtnLabel: "PERSONALIZAR Y RESERVAR",
+  },
+};
 
 type TripWithCoords = Trip & {
   coords: LatLng;
   percent: { x: number; y: number };
   regionGroup: "europe" | "americas" | "asia-me" | "other";
+  statusCategory: MapTripStatusCategory;
 };
 
-// Region bucket is derived from the trip's real destination continent (backend-sourced,
-// see Destination.region / crud._trip_continent) — never guessed from trip text.
+type FilterType = "all" | "open" | "completed" | "catalog" | "customize" | "europe" | "americas" | "asia-me";
+
 function categorizeRegion(trip: Trip): "europe" | "americas" | "asia-me" | "other" {
   const continent = (trip.continent ?? "").toLowerCase();
-  if (continent.includes("europe")) return "europe";
-  if (continent.includes("america")) return "americas";
-  if (continent.includes("asia") || continent.includes("middle east") || continent.includes("africa") || continent.includes("oceania")) {
+  if (continent.includes("europe") || continent.includes("europa")) return "europe";
+  if (continent.includes("america") || continent.includes("américa")) return "americas";
+  if (continent.includes("asia") || continent.includes("middle east") || continent.includes("oriente medio") || continent.includes("africa") || continent.includes("oceania") || continent.includes("oceanía")) {
     return "asia-me";
   }
   return "other";
@@ -49,7 +165,7 @@ export function MapSection({
   bottomMarquee?: string;
 }) {
   const { hovered, setHovered } = useMapHighlight();
-  const [selectedFilter, setSelectedFilter] = useState<"all" | "open" | "europe" | "americas" | "asia-me">("all");
+  const [selectedFilter, setSelectedFilter] = useState<FilterType>("all");
 
   // Zoom & Pan state
   const [zoom, setZoom] = useState(1);
@@ -62,27 +178,40 @@ export function MapSection({
   const top = topMarquee || MSG;
   const bottom = bottomMarquee || FOOT;
 
-  // Coordinates come straight from the trip's destination (backend-geocoded, real
-  // database columns) — trips without a resolved lat/lng are skipped, never guessed.
   const plottedTrips = useMemo<TripWithCoords[]>(() => {
-    const withPercent = trips
+    // Prevent duplicate "customize" (green) pins from overlapping standard tour pins
+    const standardSlugs = new Set(
+      trips
+        .filter((t) => getTripStatusCategory(t) !== "customize")
+        .map((t) => t.slug.toLowerCase().replace(/^(mot-|make-your-own-trip-)/, ""))
+    );
+
+    const dedupedTrips = trips.filter((t) => {
+      if (getTripStatusCategory(t) === "customize") {
+        const cleanSlug = t.slug.toLowerCase().replace(/^(mot-|make-your-own-trip-)/, "");
+        if (standardSlugs.has(cleanSlug)) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    const withPercent = dedupedTrips
       .filter((t) => t.lat != null && t.lng != null)
       .map((t) => {
         const coords: LatLng = { lat: t.lat as number, lng: t.lng as number };
         const percent = latLngToMapPercent(coords.lat, coords.lng);
         const regionGroup = categorizeRegion(t);
+        const statusCategory = getTripStatusCategory(t);
         return {
           ...t,
           coords,
           percent,
           regionGroup,
+          statusCategory,
         };
       });
 
-    // Multiple trips at the same destination resolve to the identical lat/lng, which
-    // would otherwise stack their pins exactly on top of each other (making them
-    // impossible to hover individually). Fan same-coordinate trips out into a tight
-    // ring around their shared point so every pin stays distinct and hoverable.
     const groups = new Map<string, TripWithCoords[]>();
     for (const t of withPercent) {
       const key = `${t.percent.x.toFixed(2)},${t.percent.y.toFixed(2)}`;
@@ -99,9 +228,6 @@ export function MapSection({
           x: Math.min(98, Math.max(2, t.percent.x + radius * Math.cos(angle))),
           y: Math.min(96, Math.max(4, t.percent.y + radius * Math.sin(angle) * 0.6)),
         };
-        // The ring offset above is purely geometric and has no idea where the
-        // coastline is, so re-snap each fanned-out point to the nearest real
-        // land dot (it can otherwise nudge a correctly-placed pin into the sea).
         t.percent = snapMapPercentToLandDot(fanned.x, fanned.y);
       });
     }
@@ -109,24 +235,28 @@ export function MapSection({
   }, [trips]);
 
   // Counts for filter tabs
-  const openCount = useMemo(() => plottedTrips.filter((t) => t.status === "Open").length, [plottedTrips]);
+  const openCount = useMemo(() => plottedTrips.filter((t) => t.statusCategory === "open").length, [plottedTrips]);
+  const completedCount = useMemo(() => plottedTrips.filter((t) => t.statusCategory === "completed").length, [plottedTrips]);
+  const catalogCount = useMemo(() => plottedTrips.filter((t) => t.statusCategory === "catalog").length, [plottedTrips]);
+  const customizeCount = useMemo(() => plottedTrips.filter((t) => t.statusCategory === "customize").length, [plottedTrips]);
   const europeCount = useMemo(() => plottedTrips.filter((t) => t.regionGroup === "europe").length, [plottedTrips]);
   const americasCount = useMemo(() => plottedTrips.filter((t) => t.regionGroup === "americas").length, [plottedTrips]);
   const asiaCount = useMemo(() => plottedTrips.filter((t) => t.regionGroup === "asia-me").length, [plottedTrips]);
 
   const isTripMatching = (t: TripWithCoords) => {
     if (selectedFilter === "all") return true;
-    if (selectedFilter === "open") return t.status === "Open";
+    if (selectedFilter === "open") return t.statusCategory === "open";
+    if (selectedFilter === "completed") return t.statusCategory === "completed";
+    if (selectedFilter === "catalog") return t.statusCategory === "catalog";
+    if (selectedFilter === "customize") return t.statusCategory === "customize";
     if (selectedFilter === "europe") return t.regionGroup === "europe";
     if (selectedFilter === "americas") return t.regionGroup === "americas";
     if (selectedFilter === "asia-me") return t.regionGroup === "asia-me";
     return true;
   };
 
-  // Active hovered trip
   const active = hovered ? plottedTrips.find((t) => t.slug === hovered) : null;
 
-  // Helper to clamp pan boundaries based on zoom level
   const clampPan = useCallback((x: number, y: number, currentZoom: number) => {
     if (currentZoom <= 1) return { x: 0, y: 0 };
     const maxX = (currentZoom - 1) * 380;
@@ -137,7 +267,6 @@ export function MapSection({
     };
   }, []);
 
-  // Zoom In / Out Handlers
   const handleZoomIn = () => {
     setZoom((prev) => {
       const next = Math.min(4, +(prev + 0.5).toFixed(1));
@@ -164,28 +293,25 @@ export function MapSection({
     setSelectedFilter("all");
   };
 
-  // Region Preset Zoom & Pan
-  const handleRegionClick = (region: "all" | "open" | "europe" | "americas" | "asia-me") => {
-    setSelectedFilter(region);
-    if (region === "all") {
+  const handleFilterClick = (filter: FilterType) => {
+    setSelectedFilter(filter);
+    if (filter === "all") {
       setZoom(1);
       setPan({ x: 0, y: 0 });
-    } else if (region === "open") {
-      setZoom(1.4);
-      setPan({ x: -20, y: 30 });
-    } else if (region === "europe") {
-      setZoom(2.4);
-      setPan({ x: -70, y: 130 });
-    } else if (region === "americas") {
-      setZoom(2.0);
-      setPan({ x: 260, y: 40 });
-    } else if (region === "asia-me") {
-      setZoom(2.2);
-      setPan({ x: -280, y: 60 });
+    } else if (filter === "open" || filter === "completed" || filter === "catalog" || filter === "customize") {
+      setZoom(1.2);
+    } else if (filter === "europe") {
+      setZoom(1.8);
+      setPan({ x: -50, y: 90 });
+    } else if (filter === "americas") {
+      setZoom(1.65);
+      setPan({ x: 190, y: 30 });
+    } else if (filter === "asia-me") {
+      setZoom(1.7);
+      setPan({ x: -210, y: 45 });
     }
   };
 
-  // Mouse Drag Panning
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest("a, button, [role='button']")) return;
@@ -215,7 +341,6 @@ export function MapSection({
     setIsDragging(false);
   };
 
-  // Touch Panning
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 1) {
       const touch = e.touches[0];
@@ -243,7 +368,6 @@ export function MapSection({
     setPan(clampPan(rawX, rawY, zoom));
   };
 
-  // Double-click to zoom in at position
   const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest("a, button, [role='button']")) return;
     if (zoom < 3) {
@@ -254,9 +378,7 @@ export function MapSection({
     }
   };
 
-  // Inverse scale factor for pins and card so they stay sharp and perfectly proportioned
   const pinScaleFactor = 1 / Math.pow(zoom, 0.45);
-  const cardScaleFactor = 1 / zoom;
 
   return (
     <section className="border-t border-[var(--ink)] bg-[var(--paper)]">
@@ -268,80 +390,126 @@ export function MapSection({
         </div>
       </div>
 
-      {/* Interactive Toolbar for quick exploration & Region Zooming */}
+      {/* Interactive Toolbar for exploration, status filtering & Region Zooming */}
       <div className="border-b border-[var(--ink)] bg-[var(--paper)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="font-extrabold uppercase tracking-wider text-[11px] text-[var(--ink)] mr-1 flex items-center gap-1">
-            <Compass className="w-3.5 h-3.5 text-[var(--coral)]" />
-            <span>Region Zoom:</span>
+            <Compass className="w-3.5 h-3.5 text-[#f05d3b]" />
+            <span>Filtro / Zoom:</span>
           </span>
 
           <button
-            onClick={() => handleRegionClick("all")}
+            onClick={() => handleFilterClick("all")}
             className={`px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider transition-all border ${
               selectedFilter === "all"
                 ? "bg-[var(--ink)] text-white border-[var(--ink)] shadow-sm"
                 : "bg-white text-[var(--ink)] border-[var(--ink)]/30 hover:border-[var(--ink)]"
             }`}
           >
-            All Destinations ({plottedTrips.length})
+            Todos ({plottedTrips.length})
           </button>
 
           <button
-            onClick={() => handleRegionClick("open")}
+            onClick={() => handleFilterClick("open")}
             className={`px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider transition-all border flex items-center gap-1.5 ${
               selectedFilter === "open"
-                ? "bg-[var(--coral)] text-white border-[var(--coral)] shadow-sm"
-                : "bg-white text-[var(--coral)] border-[var(--coral)]/50 hover:bg-[var(--coral)]/10"
+                ? "bg-[#f05d3b] text-white border-[#f05d3b] shadow-sm"
+                : "bg-white text-[#f05d3b] border-[#f05d3b]/50 hover:bg-[#f05d3b]/10"
             }`}
           >
-            <span className="w-2 h-2 rounded-full bg-current animate-pulse" />
-            Open Tours ({openCount})
+            <span className="w-2 h-2 rounded-full bg-[#f05d3b] animate-pulse" />
+            Abiertos ({openCount})
           </button>
 
           <button
-            onClick={() => handleRegionClick("europe")}
+            onClick={() => handleFilterClick("completed")}
+            className={`px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider transition-all border flex items-center gap-1.5 ${
+              selectedFilter === "completed"
+                ? "bg-neutral-600 text-white border-neutral-600 shadow-sm"
+                : "bg-white text-neutral-600 border-neutral-400 hover:bg-neutral-100"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-neutral-500" />
+            Completados ({completedCount})
+          </button>
+
+          <button
+            onClick={() => handleFilterClick("catalog")}
+            className={`px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider transition-all border flex items-center gap-1.5 ${
+              selectedFilter === "catalog"
+                ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                : "bg-white text-blue-600 border-blue-400 hover:bg-blue-50"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-blue-600" />
+            Viajes del Catálogo ({catalogCount})
+          </button>
+
+          <button
+            onClick={() => handleFilterClick("customize")}
+            className={`px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider transition-all border flex items-center gap-1.5 ${
+              selectedFilter === "customize"
+                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                : "bg-white text-emerald-600 border-emerald-400 hover:bg-emerald-50"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-600" />
+            Diseña Tu Viaje ({customizeCount})
+          </button>
+
+          <div className="h-4 w-[1px] bg-[var(--ink)]/20 mx-1 hidden md:block" />
+
+          <button
+            onClick={() => handleFilterClick("europe")}
             className={`px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider transition-all border ${
               selectedFilter === "europe"
                 ? "bg-[var(--ink)] text-white border-[var(--ink)] shadow-sm"
                 : "bg-white text-[var(--ink)] border-[var(--ink)]/30 hover:border-[var(--ink)]"
             }`}
           >
-            Europe ({europeCount})
+            Europa ({europeCount})
           </button>
 
           <button
-            onClick={() => handleRegionClick("americas")}
+            onClick={() => handleFilterClick("americas")}
             className={`px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider transition-all border ${
               selectedFilter === "americas"
                 ? "bg-[var(--ink)] text-white border-[var(--ink)] shadow-sm"
                 : "bg-white text-[var(--ink)] border-[var(--ink)]/30 hover:border-[var(--ink)]"
             }`}
           >
-            Americas ({americasCount})
+            América ({americasCount})
           </button>
 
           <button
-            onClick={() => handleRegionClick("asia-me")}
+            onClick={() => handleFilterClick("asia-me")}
             className={`px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider transition-all border ${
               selectedFilter === "asia-me"
                 ? "bg-[var(--ink)] text-white border-[var(--ink)] shadow-sm"
                 : "bg-white text-[var(--ink)] border-[var(--ink)]/30 hover:border-[var(--ink)]"
             }`}
           >
-            Asia & Middle East ({asiaCount})
+            Asia y OM ({asiaCount})
           </button>
         </div>
 
-        {/* Legend */}
-        <div className="hidden sm:flex items-center gap-3 text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">
+        {/* Legend showing all 4 status colors explicitly */}
+        <div className="hidden lg:flex items-center gap-3 text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)] ml-auto">
           <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--coral)] ring-2 ring-white shadow-sm inline-block" />
-            <span className="text-[var(--ink)]">Open Trip</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-[#f05d3b] ring-2 ring-white shadow-sm inline-block" />
+            <span className="text-[var(--ink)]">Abiertos</span>
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-neutral-500 ring-2 ring-white shadow-sm inline-block" />
-            <span className="text-[var(--muted-foreground)]">Completed</span>
+            <span className="text-neutral-600">Completados</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-white shadow-sm inline-block" />
+            <span className="text-blue-600">Viajes del Catálogo</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 ring-2 ring-white shadow-sm inline-block" />
+            <span className="text-emerald-600">Diseña Tu Viaje</span>
           </span>
         </div>
       </div>
@@ -377,12 +545,12 @@ export function MapSection({
             lineColor="#f05d3b"
             className="border-none pointer-events-none"
           >
-            {/* Overlay all dynamic orange trip pins */}
+            {/* Overlay all status-colored trip pins */}
             <div className="absolute inset-0 pointer-events-auto">
               {plottedTrips.map((trip) => {
-                const isUpcoming = trip.status === "Open";
                 const isMatch = isTripMatching(trip);
                 const isActive = hovered === trip.slug;
+                const style = STATUS_CATEGORY_STYLES[trip.statusCategory];
 
                 return (
                   <div
@@ -402,148 +570,282 @@ export function MapSection({
                         transition: isDragging ? "none" : "transform 0.3s ease-out",
                       }}
                     >
-                      {/* Clicking the pin navigates directly to the trip detail page */}
-                      <Link
-                        to="/trips/$slug"
-                        params={{ slug: trip.slug }}
-                        onClick={(e) => {
-                          if (hasDraggedRef.current) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                          }
-                        }}
-                        onMouseEnter={() => setHovered(trip.slug)}
-                        onMouseLeave={() => setHovered(null)}
-                        onFocus={() => setHovered(trip.slug)}
-                        onBlur={() => setHovered(null)}
-                        aria-label={`View ${trip.destination} trip - ${getTripStatusLabel(trip)} ${trip.month}`}
-                        title={`Click to view ${trip.destination}`}
-                        className="group relative flex items-center justify-center cursor-pointer outline-none p-3 select-none"
-                      >
-                        {/* Animated Pulsing Radar Rings */}
-                        <span
-                          className={`absolute rounded-full transition-all duration-300 pointer-events-none ${
-                            isActive
-                              ? isUpcoming
-                                ? "w-10 h-10 bg-[var(--coral)]/45 animate-ping"
-                                : "w-10 h-10 bg-neutral-500/40 animate-ping"
-                              : isUpcoming
-                              ? "w-6 h-6 bg-[var(--coral)]/25 group-hover:w-8 group-hover:h-8 group-hover:bg-[var(--coral)]/45"
-                              : "w-5 h-5 bg-neutral-400/20 group-hover:w-7 group-hover:h-7 group-hover:bg-neutral-400/35"
-                          }`}
-                        />
-
-                        {/* Central Orange / Gray Pin Dot */}
-                        <span
-                          className={`relative rounded-full transition-all duration-200 block shadow-md ${
-                            isActive
-                              ? isUpcoming
-                                ? "w-4.5 h-4.5 bg-[var(--coral)] ring-3 ring-[var(--ink)] scale-125 z-30"
-                                : "w-4.5 h-4.5 bg-neutral-600 ring-3 ring-[var(--ink)] scale-125 z-30"
-                              : isUpcoming
-                              ? "w-3.5 h-3.5 bg-[var(--coral)] group-hover:scale-125 ring-2 ring-white"
-                              : "w-3 h-3 bg-neutral-500 group-hover:scale-125 ring-2 ring-white"
-                          }`}
-                        />
-
-                        {/* Quick destination badge on hover or active */}
-                        <span
-                          className={`absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 bg-[var(--ink)] text-white text-[10px] font-extrabold uppercase tracking-wider rounded shadow-md pointer-events-none transition-all duration-150 z-30 flex items-center gap-1 ${
-                            isActive
-                              ? "opacity-100 scale-100"
-                              : "opacity-0 group-hover:opacity-100 group-hover:scale-100 scale-95"
-                          }`}
+                      {/* Clicking the pin navigates directly to the trip or customizer page */}
+                      {trip.statusCategory === "customize" ? (
+                        <Link
+                          to="/make-your-own-trip/$slug"
+                          params={{ slug: trip.slug.replace(/^mot-/, "").replace(/^make-your-own-trip\//, "") }}
+                          onClick={(e) => {
+                            if (hasDraggedRef.current) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }
+                          }}
+                          onMouseEnter={() => setHovered(trip.slug)}
+                          onMouseLeave={() => setHovered(null)}
+                          onFocus={() => setHovered(trip.slug)}
+                          onBlur={() => setHovered(null)}
+                          aria-label={`Ver viaje a medida ${trip.destination}`}
+                          title={`Haz clic para personalizar ${trip.destination}`}
+                          className="group relative flex items-center justify-center cursor-pointer outline-none p-3 select-none"
                         >
-                          <span>{trip.destination}</span>
-                          <span className={isUpcoming ? "text-[var(--coral)] text-[9px]" : "text-neutral-400 text-[9px]"}>→</span>
-                        </span>
-                      </Link>
+                          {/* Animated Pulsing Radar Rings */}
+                          <span
+                            className={`absolute rounded-full transition-all duration-300 pointer-events-none ${
+                              isActive ? style.ringActiveClass : style.ringClass
+                            }`}
+                          />
+
+                          {/* Central Status Pin Dot */}
+                          <span
+                            className={`relative rounded-full transition-all duration-200 block shadow-md ${style.dotClass} ${
+                              isActive
+                                ? "w-4.5 h-4.5 ring-3 ring-[var(--ink)] scale-125 z-30"
+                                : "w-3.5 h-3.5 group-hover:scale-125 ring-2 ring-white"
+                            }`}
+                          />
+
+                          {/* Quick destination badge on hover or active */}
+                          <span
+                            className={`absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 bg-[var(--ink)] text-white text-[10px] font-extrabold uppercase tracking-wider rounded shadow-md pointer-events-none transition-all duration-150 z-30 flex items-center gap-1 ${
+                              isActive
+                                ? "opacity-100 scale-100"
+                                : "opacity-0 group-hover:opacity-100 group-hover:scale-100 scale-95"
+                            }`}
+                          >
+                            <span>{trip.destination}</span>
+                            <span className={`${style.badgeTextClass} text-[9px]`}>→</span>
+                          </span>
+                        </Link>
+                      ) : (
+                        <Link
+                          to="/trips/$slug"
+                          params={{ slug: trip.slug }}
+                          onClick={(e) => {
+                            if (hasDraggedRef.current) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }
+                          }}
+                          onMouseEnter={() => setHovered(trip.slug)}
+                          onMouseLeave={() => setHovered(null)}
+                          onFocus={() => setHovered(trip.slug)}
+                          onBlur={() => setHovered(null)}
+                          aria-label={`Ver viaje ${trip.destination}`}
+                          title={`Haz clic para ver ${trip.destination}`}
+                          className="group relative flex items-center justify-center cursor-pointer outline-none p-3 select-none"
+                        >
+                          {/* Animated Pulsing Radar Rings */}
+                          <span
+                            className={`absolute rounded-full transition-all duration-300 pointer-events-none ${
+                              isActive ? style.ringActiveClass : style.ringClass
+                            }`}
+                          />
+
+                          {/* Central Status Pin Dot */}
+                          <span
+                            className={`relative rounded-full transition-all duration-200 block shadow-md ${style.dotClass} ${
+                              isActive
+                                ? "w-4.5 h-4.5 ring-3 ring-[var(--ink)] scale-125 z-30"
+                                : "w-3.5 h-3.5 group-hover:scale-125 ring-2 ring-white"
+                            }`}
+                          />
+
+                          {/* Quick destination badge on hover or active */}
+                          <span
+                            className={`absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 bg-[var(--ink)] text-white text-[10px] font-extrabold uppercase tracking-wider rounded shadow-md pointer-events-none transition-all duration-150 z-30 flex items-center gap-1 ${
+                              isActive
+                                ? "opacity-100 scale-100"
+                                : "opacity-0 group-hover:opacity-100 group-hover:scale-100 scale-95"
+                            }`}
+                          >
+                            <span>{trip.destination}</span>
+                            <span className={`${style.badgeTextClass} text-[9px]`}>→</span>
+                          </span>
+                        </Link>
+                      )}
                     </div>
                   </div>
                 );
               })}
-
-              {/* Hover Preview Card (Also clickable directly to trip page) */}
-              <AnimatePresence>
-                {active && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 6, scale: 0.95 }}
-                    transition={{ duration: 0.18, ease: "easeOut" }}
-                    className="absolute z-50 w-64 sm:w-72 border border-[var(--ink)] bg-[var(--paper)] shadow-[8px_8px_0_0_var(--ink)] pointer-events-auto cursor-pointer"
-                    style={{
-                      left: `min(max(14px, calc(${active.percent.x}% + 16px)), calc(100% - 290px))`,
-                      top: `min(max(14px, calc(${active.percent.y}% + 16px)), calc(100% - 340px))`,
-                      transform: `scale(${cardScaleFactor})`,
-                      transformOrigin: "top left",
-                    }}
-                    onMouseEnter={() => setHovered(active.slug)}
-                    onMouseLeave={() => setHovered(null)}
-                  >
-                    <Link
-                      to="/trips/$slug"
-                      params={{ slug: active.slug }}
-                      className="block group outline-none"
-                    >
-                      <div
-                        className={`flex items-center justify-between px-3 py-1.5 text-[10px] tracking-[0.22em] uppercase font-extrabold text-white ${
-                          active.status === "Open"
-                            ? "bg-[var(--coral)]"
-                            : active.status === "Completed"
-                            ? "bg-neutral-600"
-                            : "bg-neutral-900"
-                        }`}
-                      >
-                        <span>{active.status ? getTripStatusLabel(active) : active.month}</span>
-                        <div className="flex items-center gap-1">
-                          <span>{active.month}</span>
-                          <ArrowRight className="w-3 h-3 ml-1 group-hover:translate-x-0.5 transition-transform" />
-                        </div>
-                      </div>
-
-                      <div className="aspect-[16/10] overflow-hidden border-b border-[var(--ink)] bg-neutral-100 relative">
-                        <img
-                          src={active.image}
-                          alt={active.destination}
-                          width={400}
-                          height={250}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                      </div>
-
-                      <div className="p-3 bg-[var(--paper)]">
-                        <div className="text-[13px] sm:text-sm uppercase font-extrabold tracking-[0.04em] text-[var(--ink)] leading-snug group-hover:text-[var(--coral)] transition-colors">
-                          {active.destination}
-                        </div>
-                        <div className="text-[10px] tracking-[0.18em] uppercase text-[var(--muted-foreground)] mt-1 font-bold">
-                          {active.dates}
-                        </div>
-
-                        <div className="mt-2.5 pt-2 border-t border-[var(--ink)]/15 flex items-center justify-between">
-                          {active.price && active.price !== "On request" ? (
-                            <div className="text-[11px] font-extrabold text-[var(--coral)]">
-                              <span>PRICE: {active.price}</span>
-                            </div>
-                          ) : (
-                            <div className="text-[10px] font-bold uppercase text-[var(--muted-foreground)]">
-                              Dates on request
-                            </div>
-                          )}
-
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[var(--ink)] text-white text-[10px] font-extrabold uppercase tracking-wider group-hover:bg-[var(--coral)] transition-colors shadow-sm">
-                            <span>Open Trip</span>
-                            <ArrowRight className="w-3 h-3" />
-                          </span>
-                        </div>
-                      </div>
-                    </Link>
-                  </motion.div>
-                )}
-              </AnimatePresence>
             </div>
           </WorldMap>
         </div>
+
+        {/* Hover Preview Card */}
+        <AnimatePresence>
+          {active && (() => {
+            const style = STATUS_CATEGORY_STYLES[active.statusCategory];
+            const isCompleted = active.statusCategory === "completed";
+
+            const width = containerRef.current?.clientWidth || 800;
+            const height = containerRef.current?.clientHeight || 500;
+            const pinX = (active.percent.x / 100) * width;
+            const pinY = (active.percent.y / 100) * height;
+            const centerX = width / 2;
+            const centerY = height / 2;
+            const screenX = centerX + (pinX - centerX) * zoom + pan.x;
+            const screenY = centerY + (pinY - centerY) * zoom + pan.y;
+
+            const cardWidth = 270;
+            const cardHeight = 310;
+            let left = screenX + 16;
+            if (left + cardWidth > width - 16) {
+              left = screenX - cardWidth - 16;
+            }
+            left = Math.max(16, Math.min(left, width - cardWidth - 16));
+            let top = screenY - 60;
+            if (top + cardHeight > height - 16) {
+              top = height - cardHeight - 16;
+            }
+            top = Math.max(16, top);
+
+            return (
+              <motion.div
+                key={active.slug}
+                initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                transition={{ duration: 0.18, ease: "easeOut" }}
+                className="absolute z-50 w-64 sm:w-72 border border-[var(--ink)] bg-[var(--paper)] shadow-[8px_8px_0_0_var(--ink)] pointer-events-auto cursor-pointer"
+                style={{
+                  left: `${left}px`,
+                  top: `${top}px`,
+                }}
+                onMouseEnter={() => setHovered(active.slug)}
+                onMouseLeave={() => setHovered(null)}
+              >
+                {active.statusCategory === "customize" ? (
+                  <Link
+                    to="/make-your-own-trip/$slug"
+                    params={{ slug: active.slug.replace(/^mot-/, "").replace(/^make-your-own-trip\//, "") }}
+                    className="block group outline-none"
+                  >
+                    <div
+                      className={`flex items-center justify-between px-3 py-1.5 text-[10px] tracking-[0.22em] uppercase font-extrabold text-white ${style.cardBannerBg}`}
+                    >
+                      <span>{style.cardBannerLabel}</span>
+                      <div className="flex items-center gap-1">
+                        <span>{active.month}</span>
+                        <ArrowRight className="w-3 h-3 ml-1 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+                    </div>
+
+                    <div className="aspect-[16/10] overflow-hidden border-b border-[var(--ink)] bg-neutral-100 relative">
+                      <img
+                        src={active.image}
+                        alt={active.destination}
+                        width={400}
+                        height={250}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src =
+                            "https://images.unsplash.com/photo-1580655653885-65763b2597d0?auto=format&fit=crop&w=1200&q=80";
+                        }}
+                        className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 ${
+                          isCompleted ? "grayscale filter contrast-125" : ""
+                        }`}
+                      />
+                      {isCompleted && (
+                        <span className="absolute top-2 left-2 z-20 bg-black text-white text-[10px] font-extrabold uppercase px-2 py-0.5 tracking-wider shadow-md">
+                          ¡COMPLETADO!
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-3 bg-[var(--paper)]">
+                      <div className="text-[13px] sm:text-sm uppercase font-extrabold tracking-[0.04em] text-[var(--ink)] leading-snug group-hover:text-[#f05d3b] transition-colors">
+                        {active.destination}
+                      </div>
+                      <div className="text-[10px] tracking-[0.18em] uppercase text-[var(--muted-foreground)] mt-1 font-bold">
+                        {active.dates}
+                      </div>
+
+                      <div className="mt-2.5 pt-2 border-t border-[var(--ink)]/15 flex items-center justify-between">
+                        {active.price && active.price !== "On request" && active.price !== "A petición" ? (
+                          <div className="text-[11px] font-extrabold text-[#f05d3b]">
+                            <span>PRECIO: {active.price}</span>
+                          </div>
+                        ) : (
+                          <div className="text-[10px] font-bold uppercase text-[var(--muted-foreground)]">
+                            Precio a petición
+                          </div>
+                        )}
+
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[var(--ink)] text-white text-[10px] font-extrabold uppercase tracking-wider group-hover:bg-[#f05d3b] transition-colors shadow-sm">
+                          <span>{style.cardBtnLabel}</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                ) : (
+                  <Link
+                    to="/trips/$slug"
+                    params={{ slug: active.slug }}
+                    className="block group outline-none"
+                  >
+                    <div
+                      className={`flex items-center justify-between px-3 py-1.5 text-[10px] tracking-[0.22em] uppercase font-extrabold text-white ${style.cardBannerBg}`}
+                    >
+                      <span>{style.cardBannerLabel}</span>
+                      <div className="flex items-center gap-1">
+                        <span>{active.month}</span>
+                        <ArrowRight className="w-3 h-3 ml-1 group-hover:translate-x-0.5 transition-transform" />
+                      </div>
+                    </div>
+
+                    <div className="aspect-[16/10] overflow-hidden border-b border-[var(--ink)] bg-neutral-100 relative">
+                      <img
+                        src={active.image}
+                        alt={active.destination}
+                        width={400}
+                        height={250}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src =
+                            "https://images.unsplash.com/photo-1580655653885-65763b2597d0?auto=format&fit=crop&w=1200&q=80";
+                        }}
+                        className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-105 ${
+                          isCompleted ? "grayscale filter contrast-125" : ""
+                        }`}
+                      />
+                      {isCompleted && (
+                        <span className="absolute top-2 left-2 z-20 bg-black text-white text-[10px] font-extrabold uppercase px-2 py-0.5 tracking-wider shadow-md">
+                          ¡COMPLETADO!
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-3 bg-[var(--paper)]">
+                      <div className="text-[13px] sm:text-sm uppercase font-extrabold tracking-[0.04em] text-[var(--ink)] leading-snug group-hover:text-[#f05d3b] transition-colors">
+                        {active.destination}
+                      </div>
+                      <div className="text-[10px] tracking-[0.18em] uppercase text-[var(--muted-foreground)] mt-1 font-bold">
+                        {active.dates}
+                      </div>
+
+                      <div className="mt-2.5 pt-2 border-t border-[var(--ink)]/15 flex items-center justify-between">
+                        {active.price && active.price !== "On request" && active.price !== "A petición" ? (
+                          <div className="text-[11px] font-extrabold text-[#f05d3b]">
+                            <span>PRECIO: {active.price}</span>
+                          </div>
+                        ) : (
+                          <div className="text-[10px] font-bold uppercase text-[var(--muted-foreground)]">
+                            Precio a petición
+                          </div>
+                        )}
+
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[var(--ink)] text-white text-[10px] font-extrabold uppercase tracking-wider group-hover:bg-[#f05d3b] transition-colors shadow-sm">
+                          <span>{style.cardBtnLabel}</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                )}
+              </motion.div>
+            );
+          })()}
+        </AnimatePresence>
 
         {/* Floating Zoom & Pan Controls Widget */}
         <div className="absolute bottom-3 right-3 flex items-center gap-1.5 z-30 bg-white/95 backdrop-blur-sm border border-[var(--ink)] p-1 shadow-[3px_3px_0_0_var(--ink)]">
@@ -551,7 +853,7 @@ export function MapSection({
             type="button"
             onClick={handleZoomOut}
             disabled={zoom <= 1}
-            title="Zoom Out"
+            title="Alejar"
             className="p-1.5 text-[var(--ink)] hover:bg-[var(--paper)] active:bg-neutral-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           >
             <ZoomOut className="w-3.5 h-3.5" />
@@ -565,7 +867,7 @@ export function MapSection({
             type="button"
             onClick={handleZoomIn}
             disabled={zoom >= 4}
-            title="Zoom In"
+            title="Acercar"
             className="p-1.5 text-[var(--ink)] hover:bg-[var(--paper)] active:bg-neutral-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
           >
             <ZoomIn className="w-3.5 h-3.5" />
@@ -575,8 +877,8 @@ export function MapSection({
             <button
               type="button"
               onClick={handleResetZoom}
-              title="Reset View (100%)"
-              className="p-1.5 text-[var(--coral)] hover:bg-[var(--coral)]/10 active:bg-[var(--coral)]/20 transition-colors ml-0.5 border-l border-[var(--ink)]/20 pl-2"
+              title="Restablecer vista (100%)"
+              className="p-1.5 text-[#f05d3b] hover:bg-[#f05d3b]/10 active:bg-[#f05d3b]/20 transition-colors ml-0.5 border-l border-[var(--ink)]/20 pl-2"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -586,8 +888,8 @@ export function MapSection({
         {/* Dynamic Pan Navigation Hint when Zoomed */}
         {zoom > 1 && (
           <div className="absolute top-3 left-3 bg-white/90 backdrop-blur-sm border border-[var(--ink)] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[var(--ink)] shadow-[2px_2px_0_0_var(--ink)] flex items-center gap-1.5 pointer-events-none select-none z-30">
-            <Move className="w-3 h-3 text-[var(--coral)] animate-pulse" />
-            <span>Click & Drag to Pan Map</span>
+            <Move className="w-3 h-3 text-[#f05d3b] animate-pulse" />
+            <span>Haz clic y arrastra para mover el mapa</span>
           </div>
         )}
       </div>

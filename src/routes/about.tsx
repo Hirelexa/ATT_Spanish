@@ -31,40 +31,40 @@ export const Route = createFileRoute("/about")({
   },
   head: () => ({
     meta: [
-      { title: "About Us — Artchitectours" },
-      { name: "description", content: "A travel agency curated by architects. Our mission, reviews, and CSR." },
-      { property: "og:title", content: "About Us — Artchitectours" },
-      { property: "og:description", content: "A travel agency curated by architects." },
+      { title: "Sobre Nosotros — Artchitectours" },
+      { name: "description", content: "Agencia de viajes especializada comisariada por arquitectos. Nuestra misión, opiniones y RSC." },
+      { property: "og:title", content: "Sobre Nosotros — Artchitectours" },
+      { property: "og:description", content: "Agencia de viajes especializada comisariada por arquitectos." },
     ],
   }),
   component: AboutPage,
 });
 
 const DEFAULT_MISSION_PARAGRAPHS = [
-  "Artchitectours is the world's reference travel, tours and events agency related to architecture and urban planning worldwide. We began in 2005 doing guided visits with architects in Barcelona, and since then our vocation has been to expand ourselves, covering new countries and cities all over the world.",
-  "Our team, formed by local collaborator architects around the world, works to spread architecture, urbanism and design through their passion and knowledge. Our headquarters are in Barcelona, where our architects' team designs and prepares your tailor-made journey or event.",
-  "We work with architecture firms, colleges and universities, and tourism and event agencies worldwide — building thematic trips around architecture, art and design.",
-  "Every itinerary is designed and vetted by a practicing architect, not a generic tour operator — from the first site visit to the final published program, the goal is always the same: get closer to the buildings, the people who made them, and the cities that grew around them.",
-  "Today that means a standing network of local collaborators on the ground across Europe, the Americas and beyond, so every trip we run — however far from Barcelona — still opens the doors a purely commercial tour never could.",
+  "Artchitectours es la agencia de viajes, tours y eventos de referencia mundial relacionada con la arquitectura y el urbanismo en todo el mundo. Comenzamos en 2005 realizando visitas guiadas con arquitectos en Barcelona, y desde entonces nuestra vocación ha sido expandirnos, cubriendo nuevos países y ciudades en todo el mundo.",
+  "Nuestro equipo, formado por arquitectos colaboradores locales de todo el mundo, trabaja para difundir la arquitectura, el urbanismo y el diseño a través de su pasión y conocimiento. Nuestra sede principal está en Barcelona, donde nuestro equipo de arquitectos diseña y prepara su viaje o evento a medida.",
+  "Trabajamos con estudios de arquitectura, colegios y universidades, y agencias de turismo y eventos de todo el mundo, construyendo viajes temáticos en torno a la arquitectura, el arte y el diseño.",
+  "Cada itinerario está diseñado y revisado por un arquitecto en activo, no por un operador turístico genérico: desde la primera visita al sitio hasta el programa final publicado, el objetivo es siempre el mismo: acercarse a los edificios, a las personas que los crearon y a las ciudades que crecieron a su alrededor.",
+  "Hoy en día, eso significa una red permanente de colaboradores locales en Europa, América y más allá, para que cada viaje que realizamos abra las puertas que un recorrido puramente comercial nunca podría abriros.",
 ];
 const DEFAULT_LOGO_MARQUEE = [
-  "COAC · Catalonia", "CTAV · Valencia", "ETSAB Barcelona", "UPC", "UIC Barcelona",
-  "Mackenzie University", "American Institute of Architects", "Mies van der Rohe Foundation",
+  "COAC · Cataluña", "CTAV · Valencia", "ETSAB Barcelona", "UPC", "UIC Barcelona",
+  "Universidad Mackenzie", "American Institute of Architects", "Fundación Mies van der Rohe",
   "Boscolo Travel Inside", "American Express",
 ];
 const DEFAULT_NETWORK_LINKS = [
-  { l: "English", href: "https://www.artchitectours.com/" },
-  { l: "Spain", href: "https://artchitectours.es" },
-  { l: "France", href: "https://artchitectours.fr" },
-  { l: "Catalonia", href: "https://artchitectours.cat" },
-  { l: "Brazil", href: "https://artchitectours.com.br" },
+  { l: "Inglés", href: "https://www.artchitectours.com/" },
+  { l: "España", href: "https://artchitectours.es" },
+  { l: "Francia", href: "https://artchitectours.fr" },
+  { l: "Cataluña", href: "https://artchitectours.cat" },
+  { l: "Brasil", href: "https://artchitectours.com.br" },
 ];
 const DEFAULT_CSR_PRINCIPLES = [
-  { t: "Sustainable travel", body: "We prioritize eco-friendly travel options and support local businesses to minimize our carbon footprint." },
-  { t: "Community connection", body: "Our tours are designed to respect local cultures and foster genuine engagement with the communities we visit." },
-  { t: "Education & awareness", body: "We raise awareness about architectural conservation and sustainable design through our travel programs." },
-  { t: "Local partnerships", body: "A portion of our profits is allocated to local organizations focused on conservation, education and community development." },
-  { t: "Employee development", body: "We invest in training our own team, so socially responsible practice runs through every trip we design." },
+  { t: "Viaje sostenible", body: "Priorizamos opciones de viaje ecológicas y apoyamos a empresas locales para minimizar nuestra huella de carbono." },
+  { t: "Conexión comunitaria", body: "Nuestros tours están diseñados para respetar las culturas locales y fomentar un compromiso genuino con las comunidades." },
+  { t: "Educación y concienciación", body: "Creamos conciencia sobre la conservación arquitectónica y el diseño sostenible a través de nuestros programas de viaje." },
+  { t: "Alianzas locales", body: "Una parte de nuestros beneficios se destina a organizaciones locales dedicadas a la conservación, educación y desarrollo comunitario." },
+  { t: "Desarrollo de empleados", body: "Invertimos en la formación de nuestro propio equipo para que la práctica socialmente responsable esté presente en cada viaje que diseñamos." },
 ];
 
 function AboutPage() {
@@ -72,51 +72,51 @@ function AboutPage() {
   const [activeCsr, setActiveCsr] = useState<"unicef" | "co2" | null>("unicef");
 
   const heroCms = getCmsSection(cmsPage, "hero");
-  const heroEyebrow = heroCms?.subtitle || "About us / Since 2005";
-  const heroTitleText = heroCms?.title || "Curated by\nArchitects";
-  const heroIntro = heroCms?.body || "Trips, experiences, and places. All in one service.";
+  const heroEyebrow = heroCms?.subtitle || "Sobre nosotros / Desde 2005";
+  const heroTitleText = heroCms?.title || "Comisariado por\nArquitectos";
+  const heroIntro = heroCms?.body || "Viajes, experiencias y lugares. Todo en un solo servicio.";
   const heroImage = heroCms?.imageUrl || img;
 
   const missionCms = getCmsSection(cmsPage, "mission");
-  const missionHeading = missionCms?.title || "Your travel & event partner around the world";
+  const missionHeading = missionCms?.title || "Su socio en viajes y eventos en todo el mundo";
   const missionParagraphs = missionCms?.body ? missionCms.body.split("\n\n") : DEFAULT_MISSION_PARAGRAPHS;
 
   const logoMarqueeCms = getCmsSection(cmsPage, "logo_marquee");
-  const logoMarqueeCaption = logoMarqueeCms?.subtitle || "Trusted by architecture schools, firms and institutions worldwide";
+  const logoMarqueeCaption = logoMarqueeCms?.subtitle || "Con la confianza de escuelas de arquitectura, estudios e instituciones de todo el mundo";
   const logoMarqueeItems = logoMarqueeCms?.title ? logoMarqueeCms.title.split(" · ") : DEFAULT_LOGO_MARQUEE;
 
   const networkCms = getCmsSection(cmsPage, "network");
-  const networkHeading = networkCms?.title || "Local architects, everywhere you land";
+  const networkHeading = networkCms?.title || "Arquitectos locales en cada destino";
   const networkTiles = networkCms?.items?.length
     ? networkCms.items.map((i) => ({ img: i.imageUrl || "", c: i.title || "" }))
     : [
-        { img: brasilia, c: "Brazil" },
-        { img: marrakech, c: "Morocco" },
-        { img: tokyo, c: "Japan" },
+        { img: brasilia, c: "Brasil" },
+        { img: marrakech, c: "Marruecos" },
+        { img: tokyo, c: "Japón" },
         { img: porto, c: "Portugal" },
       ];
 
   const networkLinksCms = getCmsSection(cmsPage, "network_links");
   const networkLinksCaption =
-    networkLinksCms?.subtitle || "We also run dedicated local-language sites — each link below opens a separate Artchitectours website";
+    networkLinksCms?.subtitle || "También gestionamos sitios dedicados en idiomas locales — cada enlace abre un sitio web independiente de Artchitectours";
   const networkLinks = networkLinksCms?.items?.length
     ? networkLinksCms.items.map((i) => ({ l: i.title || "", href: i.linkUrl || "#" }))
     : DEFAULT_NETWORK_LINKS;
 
   const csrIntroCms = getCmsSection(cmsPage, "csr_intro");
-  const csrHeading = csrIntroCms?.title || "Corporate Social Responsibility";
+  const csrHeading = csrIntroCms?.title || "Responsabilidad Social Corporativa";
   const csrIntro =
     csrIntroCms?.body ||
-    "At Artchitectours, we recognize the profound impact of travel and architecture on local communities and the environment. Our commitment to CSR reflects our dedication to ethical and sustainable practices.";
+    "En Artchitectours reconocemos el profundo impacto que los viajes y la arquitectura tienen en las comunidades locales y en el medio ambiente. Nuestro compromiso con la RSC refleja nuestra dedicación a las prácticas éticas y sostenibles.";
 
   const csrUnicefCms = getCmsSection(cmsPage, "csr_unicef");
   const csrUnicefHeading = csrUnicefCms?.title || "UNICEF · Pymes Amigas";
-  const csrUnicefTag = csrUnicefCms?.subtitle || "Partner since 2021";
+  const csrUnicefTag = csrUnicefCms?.subtitle || "Socio desde 2021";
   const csrUnicefParagraphs = csrUnicefCms?.body
     ? csrUnicefCms.body.split("\n\n")
     : [
-        "Since 2021, Artchitectours has been part of UNICEF's Pymes Amigas program — an initiative designed for small and medium-sized enterprises, professional associations and other private-sector groups committed to childhood and sustainable development. We contribute an annual donation to UNICEF Spain's \"Multiplica por la Infancia\" scheme, which pools many small collaborations to multiply their impact.",
-        "Multiplica entities donate to Escuelas para África (Schools for Africa), an initiative founded in 2004 with the Nelson Mandela Foundation and the Peter Krämer Foundation to build child-friendly schools — safe spaces that pair education with access to water, healthcare, food and sanitation.",
+        "Desde 2021, Artchitectours forma parte del programa Pymes Amigas de UNICEF, una iniciativa dirigida a pequeñas y medianas empresas, asociaciones profesionales y otros colectivos del sector privado comprometidos con la infancia y el desarrollo sostenible. Realizamos una donación anual a la iniciativa 'Multiplica por la Infancia' de UNICEF España, que suma pequeñas aportaciones para multiplicar su impacto.",
+        "Las entidades Multiplica apoyan el programa Escuelas para África, creado en 2004 junto con la Fundación Nelson Mandela y la Fundación Peter Krämer para construir escuelas amigas de los niños: entornos seguros que garantizan educación, agua potable, sanidad, nutrición e higiene.",
       ];
 
   const csrUnicefImagesCms = getCmsSection(cmsPage, "csr_unicef_images");
@@ -128,16 +128,16 @@ function AboutPage() {
   const csrUnicefStats = csrUnicefStatsCms?.items?.length
     ? csrUnicefStatsCms.items.map((i) => ({ n: i.title || "", l: i.body || "" }))
     : [
-        { n: "28.5M", l: "Children reached since 2005" },
-        { n: "13", l: "African countries, with a focus on children with disabilities" },
+        { n: "28.5M", l: "Niños beneficiados desde 2005" },
+        { n: "13", l: "Países africanos, con atención especial a niños con discapacidad" },
       ];
 
   const csrCo2Cms = getCmsSection(cmsPage, "csr_co2");
-  const csrCo2Heading = csrCo2Cms?.title || "CO₂ Footprint";
-  const csrCo2Tag = csrCo2Cms?.subtitle || "Carbon offsetting";
+  const csrCo2Heading = csrCo2Cms?.title || "Huella de CO₂";
+  const csrCo2Tag = csrCo2Cms?.subtitle || "Compensación de carbono";
   const csrCo2Paragraph =
     csrCo2Cms?.body ||
-    "Our commitment to the environment is a priority that guides all our actions. Through our partnership with Sustainable Travel International (STI) — an organization that has connected travelers and businesses with verified carbon-offset projects since 2002 — we offset 100% of the CO₂ emissions generated by our trips, investing in audited international projects that protect vulnerable ecosystems and promote renewable energy.";
+    "Nuestro compromiso con el medio ambiente es una prioridad que guía todas nuestras acciones. A través de nuestra alianza con Sustainable Travel International (STI) —organización que desde 2002 conecta a viajeros y empresas con proyectos verificados de compensación de carbono—, compensamos el 100% de las emisiones de CO₂ generadas por nuestros viajes, invirtiendo en proyectos internacionales auditados que protegen ecosistemas vulnerables y promueven las energías renovables.";
 
   const csrCo2ImagesCms = getCmsSection(cmsPage, "csr_co2_images");
   const csrCo2Images = csrCo2ImagesCms?.items?.length
@@ -148,9 +148,9 @@ function AboutPage() {
   const csrCo2TableRows = csrCo2TableCms?.items?.length
     ? csrCo2TableCms.items.map((i) => ({ trip: i.title || "", days: i.subtitle || "", offset: i.body || "" }))
     : [
-        { trip: "Finland · Alvar Aalto", days: "8", offset: "15.625 t" },
-        { trip: "Barcelona · Legacy Architecture", days: "7", offset: "26.25 t" },
-        { trip: "Japan", days: "15", offset: "588 t" },
+        { trip: "Finlandia · Alvar Aalto", days: "8", offset: "15.625 t" },
+        { trip: "Barcelona · Arquitectura del Legado", days: "7", offset: "26.25 t" },
+        { trip: "Japón", days: "15", offset: "588 t" },
       ];
 
   const csrPrinciplesCms = getCmsSection(cmsPage, "csr_principles");
@@ -160,16 +160,7 @@ function AboutPage() {
 
   return (
     <PageFrame>
-      <HeroLayout
-        image={heroImage}
-        eyebrow={heroEyebrow}
-        title={<>{heroTitleText.split("\n").map((line, i, arr) => (
-          <span key={i}>{line}{i < arr.length - 1 && <br />}</span>
-        ))}</>}
-        intro={heroIntro}
-      />
-
-      <section id="mission" className="grid grid-cols-1 lg:grid-cols-2 border-b border-[var(--ink)]">
+      <section id="agency" id-alias="mission" className="grid grid-cols-1 lg:grid-cols-2 border-b border-[var(--ink)]">
         <div className="p-6 md:p-10 border-b lg:border-b-0 lg:border-r border-[var(--ink)] flex flex-col justify-between gap-10">
           <div>
             <div className="text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]/80 mb-3">01 / Mission</div>
@@ -377,7 +368,7 @@ function AboutPage() {
                             </div>
                           </div>
                           <p className="mt-3 text-[11px] italic text-[var(--muted-foreground)]">
-                            The CEO of Artchitectours, Mr. Jordi Puig, with the Member of the Board of Trustees of UNICEF Spanish Committee, Mrs. Anna Folch.
+                            El CEO de Artchitectours, Sr. Jordi Puig, con la Miembro del Patronato del Comité Español de UNICEF, Sra. Anna Folch.
                           </p>
                         </div>
                       </div>
@@ -392,14 +383,14 @@ function AboutPage() {
                       <div className="lg:col-span-2 xl:col-span-2 relative w-full h-64 lg:h-auto min-h-[300px] overflow-hidden border border-[var(--ink)] group">
                         <img
                           src={csrCo2Images[0]}
-                          alt="Forest conservation area"
+                          alt="Área de conservación forestal"
                           loading="lazy"
                           className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                         />
                         <div className="absolute bottom-4 right-4 w-24 h-24 bg-[var(--paper)] border border-[var(--ink)] p-2">
                           <img
                             src={csrCo2Images[1]}
-                            alt="CO2 — committed to the environment"
+                            alt="CO2 — comprometidos con el medio ambiente"
                             className="w-full h-full object-contain"
                           />
                         </div>
@@ -412,9 +403,9 @@ function AboutPage() {
                             <table className="w-full text-xs sm:text-sm min-w-[420px]">
                               <thead>
                                 <tr className="bg-[var(--ink)] text-[var(--paper)] uppercase text-[10px] tracking-[0.1em]">
-                                  <th className="text-left font-bold px-3 py-2">Trip</th>
-                                  <th className="text-left font-bold px-3 py-2">Days</th>
-                                  <th className="text-right font-bold px-3 py-2">CO₂ offset</th>
+                                  <th className="text-left font-bold px-3 py-2">Viaje</th>
+                                  <th className="text-left font-bold px-3 py-2">Días</th>
+                                  <th className="text-right font-bold px-3 py-2">CO₂ Compensado</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -432,23 +423,23 @@ function AboutPage() {
                             </table>
                           </div>
                           <p>
-                            Beyond offsetting, we choose hotels, restaurants and transport providers with responsible practices, favor walkable itineraries and paperless documentation, and build in visits to buildings certified <strong>LEED</strong> or <strong>BREEAM</strong> — exploring green architecture and urban regeneration first-hand in cities like Copenhagen, Vienna and Medellín.
+                            Más allá de la compensación, elegimos hoteles, restaurantes y proveedores de transporte con prácticas responsables, favorecemos los itinerarios a pie y la documentación sin papel, e incluimos visitas a edificios con certificación <strong>LEED</strong> o <strong>BREEAM</strong> — explorando de primera mano la arquitectura verde y la regeneración urbana en ciudades como Copenhague, Viena y Medellín.
                           </p>
                         </div>
 
                         <div className="border-t border-[var(--ink)] pt-4">
                           <div className="text-[10px] tracking-[0.22em] uppercase text-[var(--muted-foreground)] mb-3">
-                            Projects we help support
+                            Proyectos que apoyamos
                           </div>
                           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-7 gap-2">
                             {[
-                              { src: csrCo2Images[2], alt: "Green architecture in Copenhagen", label: "Copenhagen" },
-                              { src: csrCo2Images[3], alt: "Amazon river community conservation", label: "Amazon" },
-                              { src: csrCo2Images[4], alt: "Wind farm renewable energy", label: "Wind farm" },
-                              { src: csrCo2Images[5], alt: "Macaw habitat conservation", label: "Macaws" },
-                              { src: csrCo2Images[6], alt: "Sustainable coffee growing", label: "Coffee" },
-                              { src: csrCo2Images[7], alt: "Gorilla habitat conservation", label: "Gorillas" },
-                              { src: csrCo2Images[8], alt: "Lakeside habitat conservation", label: "Wetlands" },
+                              { src: csrCo2Images[2], alt: "Arquitectura verde en Copenhague", label: "Copenhague" },
+                              { src: csrCo2Images[3], alt: "Conservación comunitaria en el Amazonas", label: "Amazonas" },
+                              { src: csrCo2Images[4], alt: "Energía eólica renovable", label: "Parque eólico" },
+                              { src: csrCo2Images[5], alt: "Conservación del hábitat del guacamayo", label: "Guacamayos" },
+                              { src: csrCo2Images[6], alt: "Cultivo sostenible de café", label: "Café" },
+                              { src: csrCo2Images[7], alt: "Conservación del hábitat del gorila", label: "Gorilas" },
+                              { src: csrCo2Images[8], alt: "Conservación de humedales", label: "Humedales" },
                             ].map((p) => (
                               <div
                                 key={p.alt}

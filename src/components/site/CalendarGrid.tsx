@@ -5,8 +5,13 @@ import { useMapHighlight } from "./MapHighlightContext";
 import { CTAButton } from "./CTAButton";
 import type { Trip } from "./TripCard";
 import type { CmsSectionItem } from "@/lib/api";
+import { TRIPS } from "@/data/trips";
 
-const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const MONTHS = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+const MONTHS_LONG = [
+  "ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
+  "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE",
+];
 
 function departureMonths(trip: Trip): { date: Date; year: number; month: number }[] {
   const byMonth = new Map<number, { date: Date; year: number; month: number }>();
@@ -19,11 +24,18 @@ function departureMonths(trip: Trip): { date: Date; year: number; month: number 
       byMonth.set(month, { date, year: date.getUTCFullYear(), month });
     }
   }
+  if (byMonth.size === 0 && trip.departureDate) {
+    const date = new Date(trip.departureDate);
+    if (!Number.isNaN(date.getTime())) {
+      const month = date.getUTCMonth();
+      byMonth.set(month, { date, year: date.getUTCFullYear(), month });
+    }
+  }
   return Array.from(byMonth.values());
 }
 
 const TOP =
-  "PLAN YOUR YEAR OF ARCHITECTURE TOURS · BOOK YOUR SPOT NOW · START DISCOVERING · PLAN YOUR YEAR OF ARCHITECTURE TOURS · BOOK YOUR SPOT NOW ·";
+  "PLANIFICA TU AÑO DE VIAJES DE ARQUITECTURA · RESERVA TU PLAZA AHORA · EMPIEZA A DESCUBRIR · PLANIFICA TU AÑO DE VIAJES DE ARQUITECTURA · RESERVA TU PLAZA AHORA ·";
 
 function SpotlightCard({
   trip,
@@ -117,7 +129,6 @@ function MonthCard({
 }) {
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // When there are 2 or more trips in the month, smoothly cycle every 3.5 seconds
   useEffect(() => {
     if (entries.length <= 1) return;
     const interval = setInterval(() => {
@@ -134,7 +145,7 @@ function MonthCard({
           <span className="opacity-70">{year}</span>
         </div>
         <div className="flex-1 bg-[var(--paper)]/5 flex items-center justify-center text-xs md:text-sm tracking-[0.14em] uppercase text-[var(--paper)]/70 font-semibold">
-          Coming soon
+          Próximamente
         </div>
         <div className="py-3.5" />
       </div>
@@ -153,7 +164,6 @@ function MonthCard({
         (isHighlighted ? "ring-2 ring-inset ring-[var(--coral)]" : "")
       }
     >
-      {/* Month & Year Header + Trip count badge */}
       <div className="flex items-center justify-between px-3.5 py-3 text-[13px] md:text-[15px] tracking-[0.28em] uppercase text-[var(--paper)] font-bold z-10 bg-[var(--ink)]">
         <div className="flex items-center gap-2">
           <span>{monthName}</span>
@@ -165,13 +175,12 @@ function MonthCard({
               {(currentIndex % entries.length) + 1}/{entries.length}
             </span>
             <span className="bg-[var(--coral)] text-[var(--paper)] text-xs tracking-[0.12em] px-2.5 py-1 font-bold uppercase rounded-full shadow-sm">
-              {entries.length} trips
+              {entries.length} viajes
             </span>
           </div>
         )}
       </div>
 
-      {/* Main Image with Left / Right arrow navigation buttons */}
       <div className="flex-1 overflow-hidden relative block">
         <Link
           to="/trips/$slug"
@@ -184,6 +193,11 @@ function MonthCard({
         >
           {entries.map((entry, idx) => {
             const isCurrent = idx === (currentIndex % entries.length);
+            const isPast =
+              entry.trip.status === "Completed" ||
+              entry.trip.status === "completado" ||
+              entry.trip.status === "past" ||
+              entry.date.getTime() < Date.now();
             return (
               <div
                 key={entry.trip.slug}
@@ -200,9 +214,15 @@ function MonthCard({
                   height={600}
                   className={
                     "w-full h-full object-cover transition-transform duration-700 ease-out " +
+                    (isPast ? "grayscale filter contrast-125 " : "") +
                     (isHighlighted && isCurrent ? "scale-110" : "group-hover:scale-105")
                   }
                 />
+                {isPast && (
+                  <span className="absolute top-2.5 left-2.5 z-30 bg-black text-white border border-white/80 text-[10px] md:text-[11px] font-mono font-bold tracking-[0.18em] uppercase px-2.5 py-1 shadow-lg">
+                    COMPLETADO
+                  </span>
+                )}
                 <div
                   className={
                     "absolute inset-0 bg-[var(--coral)]/0 transition-colors duration-500 mix-blend-multiply pointer-events-none " +
@@ -214,11 +234,10 @@ function MonthCard({
           })}
         </Link>
 
-        {/* Left Arrow Button (<) for previous trip */}
         {hasMultiple && (
           <button
             type="button"
-            aria-label="Previous trip"
+            aria-label="Viaje anterior"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -230,11 +249,10 @@ function MonthCard({
           </button>
         )}
 
-        {/* Right Arrow Button (>) for next trip */}
         {hasMultiple && (
           <button
             type="button"
-            aria-label="Next trip"
+            aria-label="Siguiente viaje"
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -247,7 +265,6 @@ function MonthCard({
         )}
       </div>
 
-      {/* Bottom destination bar + Pagination dots */}
       <Link
         to="/trips/$slug"
         params={{ slug: activeTrip.slug }}
@@ -260,14 +277,13 @@ function MonthCard({
       >
         <span className="truncate max-w-full text-center">{activeTrip.destination}</span>
 
-        {/* Interactive dots for cycling through multiple trips in this month */}
         {hasMultiple && (
           <div className="flex items-center gap-1.5 pt-0.5">
             {entries.map((_, dotIdx) => (
               <button
                 key={dotIdx}
                 type="button"
-                aria-label={`View trip ${dotIdx + 1}`}
+                aria-label={`Ver viaje ${dotIdx + 1}`}
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -305,41 +321,78 @@ export function CalendarGrid({
   copy = {},
 }: {
   trips: Trip[];
-  // Scopes "Scheduled Open Travel Packages" to real WordPress-migrated trips only.
-  // "Proposed Architecture Trips" below still draws from the full `trips` catalog.
   scheduledTrips?: Trip[];
   copy?: CalendarGridCopy;
 }) {
   const { hovered, setHovered } = useMapHighlight();
   const marqueeText = copy.scheduledMarquee || TOP;
-  const scheduledHeading = copy.scheduledHeading || "Scheduled Open Travel Packages";
-  const scheduledSubtitle = copy.scheduledSubtitle || "The best architectural destinations worldwide";
-  const proposedHeading = copy.proposedHeading || "Proposed Architecture Trips";
-  const proposedSubtitle = copy.proposedSubtitle || "Curated itineraries we're planning next";
+  const scheduledHeading = copy.scheduledHeading || "Viajes Programados";
+  const scheduledSubtitle = copy.scheduledSubtitle || "Los mejores destinos de arquitectura en todo el mundo";
+  const proposedHeading = copy.proposedHeading || "Propuestas de Viajes de Arquitectura";
+  const proposedSubtitle = copy.proposedSubtitle || "Itinerarios seleccionados que estamos planificando próximamente";
   const proposedFooter =
     copy.proposedFooter ||
-    "Your perspective is unique. Our tours are too · Travel with those who share your passion for lines, shapes, and spaces · Exclusive itineraries and technical access to the world's architectural masterpieces.";
+    "Tu perspectiva es única. Nuestros viajes también · Viaja con quienes comparten tu pasión por las líneas, las formas y los espacios · Itinerarios exclusivos y acceso técnico a las obras maestras de la arquitectura mundial.";
 
-  // Every trip with at least one real scheduled departure gets a slot on this
-  // calendar — not just trips whose overall status is "Open". `status` is a
-  // whole-trip label that flips to "Completed" once ALL of a trip's departures
-  // have passed (see normalizeTripStatus), which used to make an entire trip
-  // (and its month) vanish from this grid the moment its only departure date
-  // was in the past, even though that month's data is still real and worth
-  // showing here.
-  const openTrips = (scheduledTrips ?? trips).filter((t) => (t.departures?.length ?? 0) > 0);
+  const CALENDAR_FEATURED_SLUGS = [
+    "architecture-trip-to-helsinki-alvar-aalto",
+    "architecture-trip-to-argentinauruguay",
+    "a-journey-through-moroccan-architecture-rabat-casablanca-marrakech",
+    "architectural-trip-to-brazil",
+    "architecture-trip-to-japan-tradition-contemporary-copy",
+    "trip-architecture-south-of-france",
+    "architecture-trip-to-chicago",
+  ];
 
-  // Group departures by month (0 = Jan, 11 = Dec)
+  const sourceTrips = [...(scheduledTrips ?? []), ...trips];
+  const calendarTrips: Trip[] = [];
+  const seenSlugs = new Set<string>();
+
+  for (const slug of CALENDAR_FEATURED_SLUGS) {
+    let found = sourceTrips.find((t: Trip) => t.slug === slug) ?? TRIPS.find((t) => t.slug === slug);
+    if (found && !seenSlugs.has(found.slug)) {
+      seenSlugs.add(found.slug);
+      // If the live trip has no departures, fill from static data
+      if (!found.departures || found.departures.length === 0) {
+        const staticData = TRIPS.find((t) => t.slug === slug);
+        if (staticData?.departures && staticData.departures.length > 0) {
+          found = { ...found, departures: staticData.departures };
+        } else if (found.departureDate) {
+          found = {
+            ...found,
+            departures: [{ tourId: found.slug, date: found.departureDate, availableSlots: 10 }],
+          };
+        }
+      }
+      calendarTrips.push(found);
+    }
+  }
+
+  const openTrips = calendarTrips.filter((t) => {
+    const hasDepartures = (t.departures?.length ?? 0) > 0 || Boolean(t.departureDate);
+    return hasDepartures;
+  });
+
+  const entriesByKey = new Map<string, MonthEntry[]>();
   const entriesByMonth = new Map<number, MonthEntry[]>();
   for (const trip of openTrips) {
     for (const { month, date, year } of departureMonths(trip)) {
-      const list = entriesByMonth.get(month) ?? [];
-      // Prevent duplicate trip records in the same month
-      if (!list.some((e) => e.trip.slug === trip.slug)) {
-        list.push({ trip, date, year });
+      const key = `${year}-${month}`;
+      const listKey = entriesByKey.get(key) ?? [];
+      if (!listKey.some((e) => e.trip.destination === trip.destination || e.trip.slug === trip.slug)) {
+        listKey.push({ trip, date, year });
       }
-      entriesByMonth.set(month, list);
+      entriesByKey.set(key, listKey);
+
+      const listMonth = entriesByMonth.get(month) ?? [];
+      if (!listMonth.some((e) => e.trip.destination === trip.destination || e.trip.slug === trip.slug)) {
+        listMonth.push({ trip, date, year });
+      }
+      entriesByMonth.set(month, listMonth);
     }
+  }
+  for (const list of entriesByKey.values()) {
+    list.sort((a, b) => a.date.getTime() - b.date.getTime());
   }
   for (const list of entriesByMonth.values()) {
     list.sort((a, b) => a.date.getTime() - b.date.getTime());
@@ -347,10 +400,15 @@ export function CalendarGrid({
 
   const now = new Date();
   const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
 
-  // -------------------------------------------------------------
-  // Dynamic Proposed Architecture Trips Resolution (Task 3)
-  // -------------------------------------------------------------
+  const section1Year = currentYear > 2026 ? currentYear : 2026;
+
+  let section2Year = 2027;
+  if (currentYear > 2027 || (currentYear === 2027 && currentMonth >= 6)) {
+    section2Year = currentMonth >= 6 ? currentYear + 1 : currentYear;
+  }
+
   const PROPOSED_FALLBACK_GROUPS = [
     ["brazilian-architecture-niemeyer", "brazil", "niemeyer"],
     ["architecture-of-france", "south-france", "france", "paris"],
@@ -375,12 +433,6 @@ export function CalendarGrid({
 
     if (linkUrl) {
       const targetSlug = extractSlug(linkUrl).toLowerCase();
-      // Prioritized passes, most specific first. A single combined OR-predicate here
-      // previously let a loose "same first hyphen-segment" check (e.g. "architecture")
-      // win against whichever trip happened to come first in creation-date order --
-      // since nearly every trip's slug starts with "architecture-", this picked a
-      // different (wrong) trip depending on array order, which differs between
-      // environments. Exact slug match must always win when it exists.
       matchedTrip =
         trips.find((t) => t.slug.toLowerCase() === targetSlug) ??
         trips.find((t) => t.slug.toLowerCase().includes(targetSlug) || targetSlug.includes(t.slug.toLowerCase())) ??
@@ -412,6 +464,26 @@ export function CalendarGrid({
     }
   }
 
+  const resolveMonthEntries = (year: number, month: number): MonthEntry[] =>
+    entriesByKey.get(`${year}-${month}`) || entriesByMonth.get(month) || [];
+
+  const buildSectionMonths = (year: number, monthIdxs: number[]) =>
+    monthIdxs
+      .map((month) => ({ name: MONTHS[month], month, year, entries: resolveMonthEntries(year, month) }))
+      .filter((m) => m.entries.length > 0);
+
+  const section1Months = buildSectionMonths(section1Year, [6, 7, 8, 9, 10, 11]);
+  const section2Months = buildSectionMonths(section2Year, [0, 1, 2, 3, 4, 5]);
+  const hasScheduled = section1Months.length > 0 || section2Months.length > 0;
+
+  const rangeLabel = (months: { month: number; year: number }[]) => {
+    const first = months[0];
+    const last = months[months.length - 1];
+    const startLbl = `${MONTHS_LONG[first.month]} ${first.year}`;
+    const endLbl = `${MONTHS_LONG[last.month]} ${last.year}`;
+    return startLbl === endLbl ? startLbl : `${startLbl} — ${endLbl}`;
+  };
+
   return (
     <section className="border-t border-[var(--ink)]">
       {/* Heading */}
@@ -419,7 +491,7 @@ export function CalendarGrid({
         <h2 className="text-3xl md:text-5xl font-bold uppercase leading-[0.95]">{scheduledHeading}</h2>
         <p className="mt-3 text-sm md:text-base uppercase tracking-[0.12em]">{scheduledSubtitle}</p>
         <p className="mt-2 text-[11px] tracking-[0.22em] uppercase">
-          <a href="/contact" className="underline">Contact us</a> for information on current open trips
+          <a href="/contact" className="underline">Contáctanos</a> para más información sobre los viajes abiertos actuales
         </p>
       </div>
 
@@ -431,39 +503,75 @@ export function CalendarGrid({
         </div>
       </div>
 
-      {/* Exactly 12 month boxes (JAN to DEC) */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-px bg-[var(--paper)] border-b border-[var(--ink)]">
-        {MONTHS.map((monthName, monthIndex) => {
-          const entries = entriesByMonth.get(monthIndex) || [];
-          return (
-            <MonthCard
-              key={monthName}
-              monthName={monthName}
-              year={currentYear}
-              entries={entries}
-              hovered={hovered}
-              setHovered={setHovered}
-            />
-          );
-        })}
-      </div>
+      {/* Chronological Calendar Sections — only months with real departures */}
+      {hasScheduled ? (
+        <div className="flex flex-col gap-px bg-[var(--ink)] border-b border-[var(--ink)]">
+          {section1Months.length > 0 && (
+            <div className="bg-[var(--paper)]">
+              <div className="bg-[var(--ink)] text-[var(--paper)] px-4 py-3 text-xs md:text-sm font-mono font-bold uppercase tracking-[0.25em] text-center border-b border-[var(--ink)]">
+                {rangeLabel(section1Months)}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-[var(--ink)]">
+                {section1Months.map(({ name, year, entries }) => (
+                  <MonthCard
+                    key={`${name}-${year}`}
+                    monthName={name}
+                    year={year}
+                    entries={entries}
+                    hovered={hovered}
+                    setHovered={setHovered}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {section2Months.length > 0 && (
+            <div className="bg-[var(--paper)]">
+              <div className="bg-[var(--ink)] text-[var(--paper)] px-4 py-3 text-xs md:text-sm font-mono font-bold uppercase tracking-[0.25em] text-center border-b border-[var(--ink)] border-t">
+                {rangeLabel(section2Months)}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-[var(--ink)]">
+                {section2Months.map(({ name, year, entries }) => (
+                  <MonthCard
+                    key={`${name}-${year}`}
+                    monthName={name}
+                    year={year}
+                    entries={entries}
+                    hovered={hovered}
+                    setHovered={setHovered}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="border-b border-[var(--ink)] px-6 md:px-10 py-16 text-center bg-[var(--paper)]">
+          <p className="text-sm md:text-base uppercase tracking-[0.16em] font-bold">
+            No hay salidas programadas en este momento
+          </p>
+          <p className="mt-2 text-[11px] tracking-[0.22em] uppercase">
+            <a href="/contact" className="underline">Contáctanos</a> para más información sobre los próximos viajes
+          </p>
+        </div>
+      )}
 
       {/* Spacer band */}
       <div className="h-6 md:h-10 bg-[var(--paper)] border-b border-[var(--ink)]" />
 
-      {/* Proposed Architecture Trips (2 big + 2 small layout) */}
+      {/* Proposed Architecture Trips */}
       <div className="border-b border-[var(--ink)]">
         <div className="px-6 md:px-10 py-10 border-b border-[var(--ink)] text-center">
           <h2 className="text-3xl md:text-5xl font-bold uppercase leading-[0.95]">{proposedHeading}</h2>
           <p className="mt-3 text-sm md:text-base uppercase tracking-[0.12em]">{proposedSubtitle}</p>
           <p className="mt-2 text-[11px] tracking-[0.22em] uppercase">
-            <a href="/contact" className="underline">Contact us</a> to express your interest or suggest a destination
+            <a href="/contact" className="underline">Contáctanos</a> para manifestar tu interés o sugerir un destino
           </p>
         </div>
 
         {proposedResolved.length >= 2 && (
           <div>
-            {/* Section 1: 1 Big Image (left) + 1 Small Image (right) */}
             <div className="flex flex-col md:flex-row border-b border-[var(--ink)]">
               <SpotlightCard
                 trip={proposedResolved[0].trip}
@@ -483,7 +591,6 @@ export function CalendarGrid({
               />
             </div>
 
-            {/* Section 2: 1 Small Image (left) + 1 Big Image (right) */}
             {proposedResolved.length >= 4 && (
               <div className="flex flex-col md:flex-row border-b border-[var(--ink)]">
                 <SpotlightCard
@@ -512,12 +619,12 @@ export function CalendarGrid({
           className="group relative block overflow-hidden border-t border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] px-6 md:px-10 py-6 md:py-8 text-center transition-colors duration-500 hover:bg-[var(--coral)] hover:text-[var(--paper)]"
         >
           <span className="relative z-10 inline-flex items-center justify-center gap-3 text-sm md:text-lg tracking-[0.22em] uppercase font-bold">
-            <span className="transition-transform duration-500 group-hover:-translate-y-0.5">View all trips</span>
+            <span className="transition-transform duration-500 group-hover:-translate-y-0.5">Ver todos los viajes</span>
             <span className="inline-block transition-transform duration-500 group-hover:translate-x-2" aria-hidden>→</span>
           </span>
         </Link>
         <div className="border-t border-[var(--ink)] px-6 md:px-10 py-8 md:py-10 flex justify-center">
-          <CTAButton to="/contact" hash="form">Customize Your Trip</CTAButton>
+          <CTAButton to="/contact" hash="form">Personaliza Tu Viaje</CTAButton>
         </div>
       </div>
 
