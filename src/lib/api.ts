@@ -1481,14 +1481,109 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
   },
 };
 
+// Approximate map coordinates for the canonical Make-Your-Own-Trip routes, so
+// they always get a pin on the homepage world map even when the text-based
+// coordinate lookup below can't place them (e.g. "lyon-and-basel").
+const MOT_MAP_COORDS: Record<string, { lat: number; lng: number; country: string; continent: string }> = {
+  "southern-france": { lat: 43.2965, lng: 5.3698, country: "France", continent: "Europe" }, // Marseille
+  "lyon-and-basel": { lat: 45.764, lng: 4.8357, country: "France", continent: "Europe" },   // Lyon
+};
+
+// Known destination coordinates so a newly admin-created Make Your Own Trip still
+// gets plotted on the world map from its destination/title text, without needing
+// the backend to store lat/lng for MOT trips.
+const MOT_KNOWN_DESTINATION_COORDS: Record<
+  string,
+  { lat: number; lng: number; country?: string; continent?: string }
+> = {
+  "los angeles": { lat: 34.0522, lng: -118.2437, country: "USA", continent: "North America" },
+  "california": { lat: 36.7783, lng: -119.4179, country: "USA", continent: "North America" },
+  "san francisco": { lat: 37.7749, lng: -122.4194, country: "USA", continent: "North America" },
+  "seattle": { lat: 47.6062, lng: -122.3321, country: "USA", continent: "North America" },
+  "vancouver": { lat: 49.2827, lng: -123.1207, country: "Canada", continent: "North America" },
+  "chicago": { lat: 41.8781, lng: -87.6298, country: "USA", continent: "North America" },
+  "new york": { lat: 40.7128, lng: -74.006, country: "USA", continent: "North America" },
+  "miami": { lat: 25.7617, lng: -80.1918, country: "USA", continent: "North America" },
+  "boston": { lat: 42.3601, lng: -71.0589, country: "USA", continent: "North America" },
+  "mexico city": { lat: 19.4326, lng: -99.1332, country: "Mexico", continent: "North America" },
+  "brazil": { lat: -15.7975, lng: -47.8919, country: "Brazil", continent: "South America" },
+  "brasil": { lat: -15.7975, lng: -47.8919, country: "Brazil", continent: "South America" },
+  "india": { lat: 20.5937, lng: 78.9629, country: "India", continent: "Asia" },
+  "mumbai": { lat: 19.076, lng: 72.8777, country: "India", continent: "Asia" },
+  "delhi": { lat: 28.6139, lng: 77.209, country: "India", continent: "Asia" },
+  "jaipur": { lat: 26.9124, lng: 75.7873, country: "India", continent: "Asia" },
+  "buenos aires": { lat: -34.6037, lng: -58.3816, country: "Argentina", continent: "South America" },
+  "montevideo": { lat: -34.9011, lng: -56.1645, country: "Uruguay", continent: "South America" },
+  "rio de janeiro": { lat: -22.9068, lng: -43.1729, country: "Brazil", continent: "South America" },
+  "sao paulo": { lat: -23.5505, lng: -46.6333, country: "Brazil", continent: "South America" },
+  "helsinki": { lat: 60.1699, lng: 24.9384, country: "Finland", continent: "Europe" },
+  "marseille": { lat: 43.2965, lng: 5.3698, country: "France", continent: "Europe" },
+  "firminy": { lat: 45.3985, lng: 4.2919, country: "France", continent: "Europe" },
+  "lyon": { lat: 45.764, lng: 4.8357, country: "France", continent: "Europe" },
+  "basel": { lat: 47.5596, lng: 7.5886, country: "Switzerland", continent: "Europe" },
+  "nice": { lat: 43.7102, lng: 7.262, country: "France", continent: "Europe" },
+  "paris": { lat: 48.8566, lng: 2.3522, country: "France", continent: "Europe" },
+  "barcelona": { lat: 41.3851, lng: 2.1734, country: "Spain", continent: "Europe" },
+  "madrid": { lat: 40.4168, lng: -3.7038, country: "Spain", continent: "Europe" },
+  "seville": { lat: 37.3891, lng: -5.9845, country: "Spain", continent: "Europe" },
+  "porto": { lat: 41.1579, lng: -8.6291, country: "Portugal", continent: "Europe" },
+  "lisbon": { lat: 38.7223, lng: -9.1393, country: "Portugal", continent: "Europe" },
+  "london": { lat: 51.5074, lng: -0.1278, country: "United Kingdom", continent: "Europe" },
+  "rome": { lat: 41.9028, lng: 12.4964, country: "Italy", continent: "Europe" },
+  "milan": { lat: 45.4642, lng: 9.19, country: "Italy", continent: "Europe" },
+  "venice": { lat: 45.4408, lng: 12.3155, country: "Italy", continent: "Europe" },
+  "berlin": { lat: 52.52, lng: 13.405, country: "Germany", continent: "Europe" },
+  "amsterdam": { lat: 52.3676, lng: 4.9041, country: "Netherlands", continent: "Europe" },
+  "rotterdam": { lat: 51.9244, lng: 4.4777, country: "Netherlands", continent: "Europe" },
+  "vienna": { lat: 48.2082, lng: 16.3738, country: "Austria", continent: "Europe" },
+  "copenhagen": { lat: 55.6761, lng: 12.5683, country: "Denmark", continent: "Europe" },
+  "oslo": { lat: 59.9139, lng: 10.7522, country: "Norway", continent: "Europe" },
+  "stockholm": { lat: 59.3293, lng: 18.0686, country: "Sweden", continent: "Europe" },
+  "zurich": { lat: 47.3769, lng: 8.5417, country: "Switzerland", continent: "Europe" },
+  "athens": { lat: 37.9838, lng: 23.7275, country: "Greece", continent: "Europe" },
+  "istanbul": { lat: 41.0082, lng: 28.9784, country: "Turkey", continent: "Europe" },
+  "marrakech": { lat: 31.6295, lng: -7.9811, country: "Morocco", continent: "Africa" },
+  "casablanca": { lat: 33.5731, lng: -7.5898, country: "Morocco", continent: "Africa" },
+  "dubai": { lat: 25.2048, lng: 55.2708, country: "UAE", continent: "Asia" },
+  "doha": { lat: 25.2854, lng: 51.531, country: "Qatar", continent: "Asia" },
+  "abu dhabi": { lat: 24.4539, lng: 54.3773, country: "UAE", continent: "Asia" },
+  "tokyo": { lat: 35.6762, lng: 139.6503, country: "Japan", continent: "Asia" },
+  "kyoto": { lat: 35.0116, lng: 135.7681, country: "Japan", continent: "Asia" },
+  "osaka": { lat: 34.6937, lng: 135.5023, country: "Japan", continent: "Asia" },
+  "beijing": { lat: 39.9042, lng: 116.4074, country: "China", continent: "Asia" },
+  "shanghai": { lat: 31.2304, lng: 121.4737, country: "China", continent: "Asia" },
+  "hong kong": { lat: 22.3193, lng: 114.1694, country: "Hong Kong", continent: "Asia" },
+  "singapore": { lat: 1.3521, lng: 103.8198, country: "Singapore", continent: "Asia" },
+  "sydney": { lat: -33.8688, lng: 151.2093, country: "Australia", continent: "Oceania" },
+  "melbourne": { lat: -37.8136, lng: 144.9631, country: "Australia", continent: "Oceania" },
+};
+
+// Resolves a pin position for any Make Your Own Trip -- the two canonical routes
+// (Southern France / Lyon & Basel) use exact coordinates, everything else (including
+// trips created later from the Admin Portal) is matched from its destination/title
+// text against MOT_KNOWN_DESTINATION_COORDS so it still gets plotted automatically.
+function resolveMotCoords(mot: MotTripListItem): { lat: number | null; lng: number | null; country?: string; continent?: string } {
+  const cleanSlug = mot.slug.toLowerCase().replace(/^(mot-|make-your-own-trip-|make-your-own-trip\/)/, "");
+  const forced = MOT_MAP_COORDS[normalizeMotSlug(cleanSlug)] ?? MOT_MAP_COORDS[cleanSlug];
+  if (forced) return forced;
+  const text = `${mot.title || ""} ${mot.destination || ""} ${mot.slug || ""}`.toLowerCase();
+  const sorted = Object.entries(MOT_KNOWN_DESTINATION_COORDS).sort((a, b) => b[0].length - a[0].length);
+  for (const [key, coords] of sorted) {
+    if (text.includes(key)) return coords;
+  }
+  return { lat: null, lng: null };
+}
+
 export function motTripToMapTrip(mot: MotTripListItem): Trip {
   const destination = mot.destination || mot.title || "Viaje de arquitectura a medida";
+  const coords = resolveMotCoords(mot);
   return {
     slug: mot.slug.startsWith("make-your-own-trip") || mot.slug.startsWith("mot")
       ? mot.slug
       : `mot-${mot.slug}`,
     destination: mot.title || destination,
-    country: mot.destination || "Internacional",
+    country: coords.country || mot.destination || "Internacional",
+    continent: coords.continent,
     image: mot.hero_image || "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
     month: "Fechas flexibles",
     dates: "Elija sus fechas",
@@ -1497,7 +1592,15 @@ export function motTripToMapTrip(mot: MotTripListItem): Trip {
       : "Bajo petición",
     status: "Open",
     duration: `${mot.min_days || 3}+ días`,
+    lat: coords.lat,
+    lng: coords.lng,
+    map:
+      coords.lat != null && coords.lng != null
+        ? latLngToMapPercent(coords.lat, coords.lng)
+        : undefined,
     departures: [],
+    // Green "customize" pin on the world map, routes to the MYO booking page.
+    mapCategoryOverride: "customize",
   };
 }
 
@@ -1604,8 +1707,35 @@ export function computeAvailableDatesForTrip(trip: MotTrip, targetYear?: number)
   return results;
 }
 
-export async function fetchMotTrips(): Promise<MotTripListItem[]> {
+async function fetchMotTripsInternal(): Promise<MotTripListItem[]> {
+  // Live catalogue of Make Your Own Trips from the admin portal (mot_service.list_public_trips,
+  // PUBLISHED only). Falls back to the two built-in defaults if the backend is unreachable so
+  // the MOT page/map never go empty.
+  try {
+    const list = await apiFetch<MotTripListItem[]>(
+      `/mot/public/trips`,
+      undefined,
+      WE_TRAVEL_API_ROOT_URL,
+    );
+    if (Array.isArray(list) && list.length > 0) {
+      return list.map((t) => ({
+        ...t,
+        hero_image: t.hero_image ? fixImageUrl(t.hero_image) : t.hero_image,
+        gallery: (t.gallery ?? []).map((u) => fixImageUrl(u)),
+      }));
+    }
+  } catch (error) {
+    console.warn("[fetchMotTripsInternal] falling back to defaults:", error);
+  }
   return DEFAULT_MOT_TRIPS;
+}
+
+const getMotTripsServer = createServerFn({ method: "GET" }).handler(async () => {
+  return fetchMotTripsInternal();
+});
+
+export async function fetchMotTrips(): Promise<MotTripListItem[]> {
+  return getMotTripsServer();
 }
 
 export async function fetchMotTripDetail(slug: string): Promise<MotTrip | undefined> {
@@ -1653,27 +1783,49 @@ export async function fetchMotTripDetail(slug: string): Promise<MotTrip | undefi
 
 export const fetchMotTrip = fetchMotTripDetail;
 
-export async function fetchMotAvailableDates(slug: string, year?: number): Promise<MotAvailableDates> {
+// ── MOT booking calls go through server functions ──────────────────────────
+// These run server-side (SSR proxy), so the request to the backend is made from
+// Node, never the browser. The production backend's CORS allow-list only covers
+// a subset of origins (e.g. localhost:8080 / the English deploy), so the old
+// browser-direct `motFetch` calls failed CORS from the ES/FR frontends
+// ("No 'Access-Control-Allow-Origin' header ... preflight"). Proxying removes
+// the browser from the request path entirely. `motFetch` itself is unchanged
+// and is fine server-side (no CORS server-to-server).
+
+async function fetchMotAvailableDatesInternal(slug: string, year?: number): Promise<MotAvailableDates> {
   return motFetch<MotAvailableDates>(
     `/trips/${encodeURIComponent(slug)}/available-dates${year ? `?year=${year}` : ""}`,
   );
 }
+const getMotAvailableDatesServer = createServerFn({ method: "GET" })
+  .validator((p: { slug: string; year?: number }) => p)
+  .handler(async ({ data }) => fetchMotAvailableDatesInternal(data.slug, data.year));
+export async function fetchMotAvailableDates(slug: string, year?: number): Promise<MotAvailableDates> {
+  return getMotAvailableDatesServer({ data: { slug, year } });
+}
 
-export async function searchMotHotels(payload: {
+type MotHotelSearchPayload = {
   city: string;
   checkin: string;
   checkout: string;
   guests: number;
   rooms: number;
-}): Promise<MotHotelResult[]> {
+};
+async function searchMotHotelsInternal(payload: MotHotelSearchPayload): Promise<MotHotelResult[]> {
   const r = await motFetch<{ hotels: MotHotelResult[] }>("/hotels/search", {
     method: "POST",
     body: JSON.stringify(payload),
   });
   return r.hotels || [];
 }
+const searchMotHotelsServer = createServerFn({ method: "POST" })
+  .validator((p: MotHotelSearchPayload) => p)
+  .handler(async ({ data }) => searchMotHotelsInternal(data));
+export async function searchMotHotels(payload: MotHotelSearchPayload): Promise<MotHotelResult[]> {
+  return searchMotHotelsServer({ data: payload });
+}
 
-export async function searchMotFlights(payload: {
+type MotFlightSearchPayload = {
   legs: MotFlightLeg[];
   pax: MotFlightPaxInput;
   return_date?: string;
@@ -1681,7 +1833,8 @@ export async function searchMotFlights(payload: {
   direct_only?: boolean;
   low_cost?: boolean;
   multi_destination?: boolean;
-}): Promise<MotFlightSearchResult> {
+};
+async function searchMotFlightsInternal(payload: MotFlightSearchPayload): Promise<MotFlightSearchResult> {
   const r = await motFetch<MotFlightSearchResult>("/flights/search", {
     method: "POST",
     body: JSON.stringify(payload),
@@ -1693,17 +1846,38 @@ export async function searchMotFlights(payload: {
     search_id: r.search_id ?? null,
   };
 }
+const searchMotFlightsServer = createServerFn({ method: "POST" })
+  .validator((p: MotFlightSearchPayload) => p)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  .handler(async ({ data }): Promise<any> => searchMotFlightsInternal(data));
+export async function searchMotFlights(payload: MotFlightSearchPayload): Promise<MotFlightSearchResult> {
+  // MotFlightResult's `[k: string]: unknown` index signature defeats createServerFn's
+  // serialisable-return inference, so the server fn is typed loosely and re-cast here.
+  return (await searchMotFlightsServer({ data: payload })) as MotFlightSearchResult;
+}
 
-export async function searchMotAirports(q: string): Promise<MotAirport[]> {
-  if (!q || q.trim().length < 2) return [];
+async function searchMotAirportsInternal(q: string): Promise<MotAirport[]> {
   return motFetch<MotAirport[]>(`/flights/airports?q=${encodeURIComponent(q.trim())}&limit=20`);
 }
-
-export async function requestMotQuote(payload: MotQuotePayload): Promise<MotQuoteResponse> {
-  return motFetch<MotQuoteResponse>("/quote", { method: "POST", body: JSON.stringify(payload) });
+const searchMotAirportsServer = createServerFn({ method: "GET" })
+  .validator((q: string) => q)
+  .handler(async ({ data }) => searchMotAirportsInternal(data));
+export async function searchMotAirports(q: string): Promise<MotAirport[]> {
+  if (!q || q.trim().length < 2) return [];
+  return searchMotAirportsServer({ data: q.trim() });
 }
 
-export async function createMotBooking(payload: MotCheckoutPayload): Promise<MotCheckoutResponse> {
+async function requestMotQuoteInternal(payload: MotQuotePayload): Promise<MotQuoteResponse> {
+  return motFetch<MotQuoteResponse>("/quote", { method: "POST", body: JSON.stringify(payload) });
+}
+const requestMotQuoteServer = createServerFn({ method: "POST" })
+  .validator((p: MotQuotePayload) => p)
+  .handler(async ({ data }) => requestMotQuoteInternal(data));
+export async function requestMotQuote(payload: MotQuotePayload): Promise<MotQuoteResponse> {
+  return requestMotQuoteServer({ data: payload });
+}
+
+async function createMotBookingInternal(payload: MotCheckoutPayload): Promise<MotCheckoutResponse> {
   const { authToken, ...body } = payload;
   return motFetch<MotCheckoutResponse>("/checkout", {
     method: "POST",
@@ -1711,13 +1885,25 @@ export async function createMotBooking(payload: MotCheckoutPayload): Promise<Mot
     body: JSON.stringify(body),
   });
 }
+const createMotBookingServer = createServerFn({ method: "POST" })
+  .validator((p: MotCheckoutPayload) => p)
+  .handler(async ({ data }) => createMotBookingInternal(data));
+export async function createMotBooking(payload: MotCheckoutPayload): Promise<MotCheckoutResponse> {
+  return createMotBookingServer({ data: payload });
+}
 
-export async function confirmMotPayment(
-  bookingId: string,
-  paymentIntentId: string,
-): Promise<MotCheckoutResponse> {
+async function confirmMotPaymentInternal(bookingId: string, paymentIntentId: string): Promise<MotCheckoutResponse> {
   return motFetch<MotCheckoutResponse>("/checkout/confirm", {
     method: "POST",
     body: JSON.stringify({ booking_id: bookingId, payment_intent_id: paymentIntentId }),
   });
+}
+const confirmMotPaymentServer = createServerFn({ method: "POST" })
+  .validator((p: { bookingId: string; paymentIntentId: string }) => p)
+  .handler(async ({ data }) => confirmMotPaymentInternal(data.bookingId, data.paymentIntentId));
+export async function confirmMotPayment(
+  bookingId: string,
+  paymentIntentId: string,
+): Promise<MotCheckoutResponse> {
+  return confirmMotPaymentServer({ data: { bookingId, paymentIntentId } });
 }
