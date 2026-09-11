@@ -57,9 +57,19 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
+    // Same stale-response guard as HeaderMarquee — a slower, earlier-fired
+    // request (e.g. the transient wrong-default-language one) must never
+    // overwrite a later, correct one.
     fetchCmsPage("global-footer", lang)
-      .then((page) => setCopyright(getCmsSection(page, "copyright")?.title || null))
+      .then((page) => {
+        if (cancelled) return;
+        setCopyright(getCmsSection(page, "copyright")?.title || null);
+      })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [lang]);
 
   return (
@@ -78,7 +88,8 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                   ¿Planificando un viaje de grupo, estudio corporativo o itinerario personalizado?
                 </h3>
                 <p className="text-sm md:text-base text-neutral-200 font-normal leading-relaxed">
-                  Nuestros arquitectos asesores de viaje le ayudarán con viajes de estudio privados, grupos universitarios y rutas a medida.
+                  Nuestros arquitectos asesores de viaje le ayudarán con viajes de estudio privados,
+                  grupos universitarios y rutas a medida.
                 </p>
               </div>
 
@@ -154,12 +165,8 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="text-sm font-bold text-white tracking-wide">
-                    Licencia GC-002148
-                  </p>
-                  <p className="text-xs text-neutral-300">
-                    Agencia Oficial Registrada
-                  </p>
+                  <p className="text-sm font-bold text-white tracking-wide">Licencia GC-002148</p>
+                  <p className="text-xs text-neutral-300">Agencia Oficial Registrada</p>
                 </div>
               </div>
 
@@ -172,9 +179,7 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                   <p className="text-sm font-bold text-white tracking-wide">
                     Seguridad SSL 256 Bits
                   </p>
-                  <p className="text-xs text-neutral-300">
-                    Pago Seguro PCI-DSS Nivel 1
-                  </p>
+                  <p className="text-xs text-neutral-300">Pago Seguro PCI-DSS Nivel 1</p>
                 </div>
               </div>
 
@@ -187,9 +192,7 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                   <p className="text-sm font-bold text-white tracking-wide">
                     100% Neutro en Carbono
                   </p>
-                  <p className="text-xs text-neutral-300">
-                    Reforestación Verificada
-                  </p>
+                  <p className="text-xs text-neutral-300">Reforestación Verificada</p>
                 </div>
               </div>
             </div>
@@ -204,7 +207,9 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                   Sede Central
                 </h4>
                 <p className="text-neutral-200 text-sm md:text-base leading-relaxed">
-                  Artchitectours es una agencia de viajes internacional especializada en tours de arquitectura y viajes de estudio guiados por arquitectos apasionados en todo el mundo.
+                  Artchitectours es una agencia de viajes internacional especializada en tours de
+                  arquitectura y viajes de estudio guiados por arquitectos apasionados en todo el
+                  mundo.
                 </p>
                 <div className="space-y-3 pt-1 text-sm md:text-base text-neutral-100">
                   <div className="flex items-start gap-3">
@@ -213,13 +218,19 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                   </div>
                   <div className="flex items-center gap-3">
                     <Phone className="w-4.5 h-4.5 text-[#f05d3b] flex-shrink-0" />
-                    <a href="tel:+34934141572" className="hover:text-[#f05d3b] font-medium transition-colors">
+                    <a
+                      href="tel:+34934141572"
+                      className="hover:text-[#f05d3b] font-medium transition-colors"
+                    >
                       +34 934 141 572
                     </a>
                   </div>
                   <div className="flex items-center gap-3">
                     <Mail className="w-4.5 h-4.5 text-[#f05d3b] flex-shrink-0" />
-                    <a href="mailto:info@artchitectours.com" className="hover:text-[#f05d3b] font-medium transition-colors">
+                    <a
+                      href="mailto:info@artchitectours.com"
+                      className="hover:text-[#f05d3b] font-medium transition-colors"
+                    >
                       info@artchitectours.com
                     </a>
                   </div>
@@ -237,33 +248,58 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                 </h4>
                 <ul className="space-y-2.5 text-sm md:text-base text-neutral-200 font-medium">
                   <li>
-                    <Link to="/trips" className="hover:text-[#f05d3b] transition-colors flex items-center justify-between group py-1">
-                      <span className="font-bold text-white group-hover:text-[#f05d3b]">Todos los Viajes Programados</span>
+                    <Link
+                      to="/trips"
+                      className="hover:text-[#f05d3b] transition-colors flex items-center justify-between group py-1"
+                    >
+                      <span className="font-bold text-white group-hover:text-[#f05d3b]">
+                        Todos los Viajes Programados
+                      </span>
                       <ArrowRight className="w-4 h-4 text-neutral-400 group-hover:text-[#f05d3b] transition-colors" />
                     </Link>
                   </li>
                   <li>
-                    <Link to="/make-your-own-trip/$slug" params={{ slug: "southern-france" }} className="hover:text-[#f05d3b] transition-colors block py-1">
+                    <Link
+                      to="/make-your-own-trip/$slug"
+                      params={{ slug: "southern-france" }}
+                      className="hover:text-[#f05d3b] transition-colors block py-1"
+                    >
                       Sur de Francia — Marsella a Firminy
                     </Link>
                   </li>
                   <li>
-                    <Link to="/make-your-own-trip/$slug" params={{ slug: "lyon-and-basel" }} className="hover:text-[#f05d3b] transition-colors block py-1">
+                    <Link
+                      to="/make-your-own-trip/$slug"
+                      params={{ slug: "lyon-and-basel" }}
+                      className="hover:text-[#f05d3b] transition-colors block py-1"
+                    >
                       Lyon y Basilea — Le Corbusier y Rin
                     </Link>
                   </li>
                   <li>
-                    <Link to="/trips/$slug" params={{ slug: "viaje-de-arquitectura-a-chicago" }} className="hover:text-[#f05d3b] transition-colors block py-1">
+                    <Link
+                      to="/trips/$slug"
+                      params={{ slug: "viaje-de-arquitectura-a-chicago" }}
+                      className="hover:text-[#f05d3b] transition-colors block py-1"
+                    >
                       Chicago — FLW y Rascacielos
                     </Link>
                   </li>
                   <li>
-                    <Link to="/trips/$slug" params={{ slug: "viaje-de-arquitectura-a-finlandia-alvar-aalto" }} className="hover:text-[#f05d3b] transition-colors block py-1">
+                    <Link
+                      to="/trips/$slug"
+                      params={{ slug: "viaje-de-arquitectura-a-finlandia-alvar-aalto" }}
+                      className="hover:text-[#f05d3b] transition-colors block py-1"
+                    >
                       Finlandia — Arquitectura de Alvar Aalto
                     </Link>
                   </li>
                   <li>
-                    <Link to="/trips/$slug" params={{ slug: "viaje-de-arquitectura-a-brasil" }} className="hover:text-[#f05d3b] transition-colors block py-1">
+                    <Link
+                      to="/trips/$slug"
+                      params={{ slug: "viaje-de-arquitectura-a-brasil" }}
+                      className="hover:text-[#f05d3b] transition-colors block py-1"
+                    >
                       Brasil — Inhotim y Oscar Niemeyer
                     </Link>
                   </li>
@@ -277,18 +313,31 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                 </h4>
                 <ul className="space-y-2.5 text-sm md:text-base text-neutral-200 font-medium">
                   <li>
-                    <Link to="/make-your-own-trip" className="hover:text-[#f05d3b] transition-colors flex items-center justify-between group py-1">
-                      <span className="font-bold text-white group-hover:text-[#f05d3b]">Diseña Tu Propio Viaje</span>
+                    <Link
+                      to="/make-your-own-trip"
+                      className="hover:text-[#f05d3b] transition-colors flex items-center justify-between group py-1"
+                    >
+                      <span className="font-bold text-white group-hover:text-[#f05d3b]">
+                        Diseña Tu Propio Viaje
+                      </span>
                       <ArrowRight className="w-4 h-4 text-neutral-400 group-hover:text-[#f05d3b] transition-colors" />
                     </Link>
                   </li>
                   <li>
-                    <Link to="/services" search={{ service: "group-trips" }} className="hover:text-[#f05d3b] transition-colors block py-1">
+                    <Link
+                      to="/services"
+                      search={{ service: "group-trips" }}
+                      className="hover:text-[#f05d3b] transition-colors block py-1"
+                    >
                       Grupos Privados y Colegios de Arquitectos
                     </Link>
                   </li>
                   <li>
-                    <Link to="/services" search={{ service: "corporate" }} className="hover:text-[#f05d3b] transition-colors block py-1">
+                    <Link
+                      to="/services"
+                      search={{ service: "corporate" }}
+                      className="hover:text-[#f05d3b] transition-colors block py-1"
+                    >
                       Universidades y Programas Académicos
                     </Link>
                   </li>
@@ -298,7 +347,10 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                     </Link>
                   </li>
                   <li>
-                    <Link to="/contact" className="hover:text-[#f05d3b] transition-colors block py-1">
+                    <Link
+                      to="/contact"
+                      className="hover:text-[#f05d3b] transition-colors block py-1"
+                    >
                       Contacto y Consultas
                     </Link>
                   </li>
@@ -316,13 +368,17 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
                     <span>Socio Corporativo de UNICEF</span>
                   </div>
                   <p className="text-xs md:text-sm text-neutral-200 leading-relaxed">
-                    Apoyando el bienestar infantil y las iniciativas de viaje educativo sostenible a nivel internacional.
+                    Apoyando el bienestar infantil y las iniciativas de viaje educativo sostenible a
+                    nivel internacional.
                   </p>
                 </div>
                 <div className="p-4 rounded-lg bg-neutral-900/70 border border-neutral-800 space-y-1.5">
-                  <span className="text-sm md:text-base font-bold text-white block">Facilidades de Pago</span>
+                  <span className="text-sm md:text-base font-bold text-white block">
+                    Facilidades de Pago
+                  </span>
                   <p className="text-xs md:text-sm text-neutral-200 leading-relaxed">
-                    Pago fraccionado, transferencias bancarias y facturación corporativa disponibles previa solicitud.
+                    Pago fraccionado, transferencias bancarias y facturación corporativa disponibles
+                    previa solicitud.
                   </p>
                 </div>
               </div>
@@ -407,7 +463,9 @@ export function Footer({ lang = "ESP" }: { lang?: string }) {
         <button
           onClick={() => setIsExpanded(!isExpanded)}
           type="button"
-          aria-label={isExpanded ? "Ocultar detalles del pie de página" : "Mostrar detalles del pie de página"}
+          aria-label={
+            isExpanded ? "Ocultar detalles del pie de página" : "Mostrar detalles del pie de página"
+          }
           className="absolute left-1/2 -translate-x-1/2 flex items-center gap-2.5 px-5 sm:px-6 py-2.5 md:py-3 rounded-full border-2 border-[#f05d3b] bg-black text-[#f05d3b] hover:bg-[#f05d3b] hover:text-white transition-all duration-200 cursor-pointer shadow-lg group"
         >
           <span className="text-xs sm:text-sm font-bold uppercase tracking-wider">

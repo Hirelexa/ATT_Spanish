@@ -167,9 +167,20 @@ function metaValue(meta: PublicTourMeta[] | undefined, label: string): string | 
   return meta.find((m) => m.label.toLowerCase() === label.toLowerCase())?.value;
 }
 
+// Backend derives bookingCtaLabel (crud._booking_cta_label) in English only --
+// translate the two known generated values here; explicit WordPress-sourced
+// labels (e.g. "Customize & Book") pass through unchanged.
+function normalizeBookingCtaLabel(label?: string | null): string | null {
+  if (!label) return label ?? null;
+  const key = label.trim().toLowerCase();
+  if (key === "book this tour") return "Reserva Este Viaje";
+  if (key === "book now") return "Reservar Ahora";
+  return label;
+}
+
 export function normalizeTripStatus(
   rawStatus?: string | null,
-  returnOrDepartureDate?: string | null
+  returnOrDepartureDate?: string | null,
 ): "Open" | "Completed" | "Sold out" {
   const s = (rawStatus || "").trim().toLowerCase();
   if (
@@ -239,7 +250,11 @@ export function fixImageUrl(url?: string | null): string {
 // derives them from the trip's real Tour departures — never hardcoded here.
 function toTrip(item: PublicTourListItem): Trip {
   const staticMatch = TRIPS.find(
-    (t) => t.slug === item.slug || item.slug.startsWith(t.slug) || t.slug.startsWith(item.slug) || item.slug.split("-")[0] === t.slug.split("-")[0]
+    (t) =>
+      t.slug === item.slug ||
+      item.slug.startsWith(t.slug) ||
+      t.slug.startsWith(item.slug) ||
+      item.slug.split("-")[0] === t.slug.split("-")[0],
   );
 
   return {
@@ -249,14 +264,29 @@ function toTrip(item: PublicTourListItem): Trip {
     continent: item.continent ?? undefined,
     image: fixImageUrl(item.heroImage),
     month: item.month ?? "-",
-    dates: item.dates ?? (getSiteLang() === "es" ? "Fechas bajo petición" : getSiteLang() === "fr" ? "Dates sur demande" : "Dates on request"),
+    dates:
+      item.dates ??
+      (getSiteLang() === "es"
+        ? "Fechas bajo petición"
+        : getSiteLang() === "fr"
+          ? "Dates sur demande"
+          : "Dates on request"),
     departureDate: item.departureDate ?? undefined,
     returnDate: item.returnDate ?? undefined,
     price:
-      (item.price && item.price.toLowerCase() !== "on request")
+      item.price && item.price.toLowerCase() !== "on request"
         ? item.price
-        : (metaValue(item.meta, "Price") ?? staticMatch?.price ?? (getSiteLang() === "es" ? "Bajo petición" : getSiteLang() === "fr" ? "Sur demande" : "On request")),
-    status: normalizeTripStatus(item.status ?? staticMatch?.status, item.returnDate ?? item.departureDate),
+        : (metaValue(item.meta, "Price") ??
+          staticMatch?.price ??
+          (getSiteLang() === "es"
+            ? "Bajo petición"
+            : getSiteLang() === "fr"
+              ? "Sur demande"
+              : "On request")),
+    status: normalizeTripStatus(
+      item.status ?? staticMatch?.status,
+      item.returnDate ?? item.departureDate,
+    ),
     duration: metaValue(item.meta, "Duration") ?? staticMatch?.duration,
     participants: metaValue(item.meta, "Group size") ?? staticMatch?.participants,
     highlightsTag: metaValue(item.meta, "Category") ?? staticMatch?.highlightsTag,
@@ -279,7 +309,7 @@ function toTrip(item: PublicTourListItem): Trip {
       availableSlots: d.availableSlots,
     })),
     estimatedNextDate: item.estimatedNextDate ?? null,
-    bookingCtaLabel: item.bookingCtaLabel ?? null,
+    bookingCtaLabel: normalizeBookingCtaLabel(item.bookingCtaLabel),
   };
 }
 
@@ -288,13 +318,20 @@ import { cleanRawMarkup } from "@/lib/sanitizeProgramText";
 function toTripDetail(item: PublicTourDetail): Trip {
   const base = toTrip(item);
   const staticMatch = TRIPS.find(
-    (t) => t.slug === item.slug || item.slug.startsWith(t.slug) || t.slug.startsWith(item.slug) || item.slug.split("-")[0] === t.slug.split("-")[0]
+    (t) =>
+      t.slug === item.slug ||
+      item.slug.startsWith(t.slug) ||
+      t.slug.startsWith(item.slug) ||
+      item.slug.split("-")[0] === t.slug.split("-")[0],
   );
   return {
     ...base,
     continent: item.continent ?? base.continent,
     dates: item.dates ?? base.dates,
-    price: (item.price && item.price !== "On request") ? item.price : (metaValue(item.meta, "Price") ?? staticMatch?.price ?? base.price),
+    price:
+      item.price && item.price !== "On request"
+        ? item.price
+        : (metaValue(item.meta, "Price") ?? staticMatch?.price ?? base.price),
     status: normalizeTripStatus(item.status ?? base.status, item.returnDate ?? item.departureDate),
     duration: item.duration ?? metaValue(item.meta, "Duration") ?? staticMatch?.duration,
     intro: item.description?.map(cleanRawMarkup).filter(Boolean).join("\n\n") || staticMatch?.intro,
@@ -307,16 +344,30 @@ function toTripDetail(item: PublicTourDetail): Trip {
           images: p.images?.map((img) => fixImageUrl(img)),
         }))
       : (staticMatch?.program ?? []),
-    highlights: item.highlights?.length ? item.highlights.map(cleanRawMarkup) : (staticMatch?.highlights ?? []),
+    highlights: item.highlights?.length
+      ? item.highlights.map(cleanRawMarkup)
+      : (staticMatch?.highlights ?? []),
     hotels: item.hotels?.length
-      ? item.hotels.map((h) => (typeof h === "object" && h ? { ...h, image: h.image ? fixImageUrl(h.image) : h.image } : h))
+      ? item.hotels.map((h) =>
+          typeof h === "object" && h
+            ? { ...h, image: h.image ? fixImageUrl(h.image) : h.image }
+            : h,
+        )
       : (staticMatch?.hotels ?? []),
     // Transport is purely dynamic — no static/mock fallback, unlike the other fields above.
     transport: item.transport ?? [],
-    bookingConditions: item.bookingConditions?.length ? item.bookingConditions.map(cleanRawMarkup) : (staticMatch?.bookingConditions ?? []),
-    cancellation: item.cancellation?.length ? item.cancellation.map(cleanRawMarkup) : (staticMatch?.cancellation ?? []),
-    included: item.included?.length ? item.included.map(cleanRawMarkup) : (staticMatch?.included ?? []),
-    notIncluded: item.notIncluded?.length ? item.notIncluded.map(cleanRawMarkup) : (staticMatch?.notIncluded ?? []),
+    bookingConditions: item.bookingConditions?.length
+      ? item.bookingConditions.map(cleanRawMarkup)
+      : (staticMatch?.bookingConditions ?? []),
+    cancellation: item.cancellation?.length
+      ? item.cancellation.map(cleanRawMarkup)
+      : (staticMatch?.cancellation ?? []),
+    included: item.included?.length
+      ? item.included.map(cleanRawMarkup)
+      : (staticMatch?.included ?? []),
+    notIncluded: item.notIncluded?.length
+      ? item.notIncluded.map(cleanRawMarkup)
+      : (staticMatch?.notIncluded ?? []),
     addons: item.addons?.length ? item.addons.map(cleanRawMarkup) : (staticMatch?.addons ?? []),
     // Structured — no static/mock fallback, only ever real trip_metadata data.
     packages: item.packages ?? [],
@@ -365,7 +416,9 @@ async function fetchTripsInternal(params: TripListParams = {}): Promise<Trip[]> 
 async function fetchTripInternal(slug: string): Promise<Trip | undefined> {
   const key = `trip_${slug}_${getSiteLang()}`;
   return fetchWithMemoryCache(key, async () => {
-    const item = await apiFetch<PublicTourDetail>(`/tours/${encodeURIComponent(slug)}?site=trip&lang=${getSiteLang()}`);
+    const item = await apiFetch<PublicTourDetail>(
+      `/tours/${encodeURIComponent(slug)}?site=trip&lang=${getSiteLang()}`,
+    );
     return toTripDetail(item);
   });
 }
@@ -400,7 +453,15 @@ export type SiteReview = {
 async function fetchReviewsInternal(): Promise<SiteReview[]> {
   try {
     const res = await apiFetch<
-      { id: string; trip_title?: string | null; month?: string | null; year?: number | null; content: string; author_name?: string | null; rating?: number | null }[]
+      {
+        id: string;
+        trip_title?: string | null;
+        month?: string | null;
+        year?: number | null;
+        content: string;
+        author_name?: string | null;
+        rating?: number | null;
+      }[]
     >("/site-reviews", undefined, WE_TRAVEL_API_ROOT_URL);
     return res.map((r) => ({
       id: r.id,
@@ -423,11 +484,10 @@ const SITE_STATS_FALLBACK: SiteStats = { countriesVisited: "50", clientsPerYear:
 
 async function fetchSiteStatsInternal(): Promise<SiteStats> {
   try {
-    const res = await apiFetch<{ countries_visited?: string | null; clients_per_year?: string | null }>(
-      "/site-stats",
-      undefined,
-      WE_TRAVEL_API_ROOT_URL,
-    );
+    const res = await apiFetch<{
+      countries_visited?: string | null;
+      clients_per_year?: string | null;
+    }>("/site-stats", undefined, WE_TRAVEL_API_ROOT_URL);
     return {
       countriesVisited: res.countries_visited || SITE_STATS_FALLBACK.countriesVisited,
       clientsPerYear: res.clients_per_year || SITE_STATS_FALLBACK.clientsPerYear,
@@ -501,7 +561,14 @@ async function fetchCmsPageInternal(slug: string, lang?: string): Promise<CmsPag
         body?: string | null;
         image_url?: string | null;
         media_json?: string | null;
-        items?: { id: string; title?: string | null; subtitle?: string | null; body?: string | null; image_url?: string | null; link_url?: string | null }[];
+        items?: {
+          id: string;
+          title?: string | null;
+          subtitle?: string | null;
+          body?: string | null;
+          image_url?: string | null;
+          link_url?: string | null;
+        }[];
       }[];
     }>(`/cms/pages/${slug}${query}`, undefined, WE_TRAVEL_API_ROOT_URL);
     return {
@@ -530,7 +597,10 @@ async function fetchCmsPageInternal(slug: string, lang?: string): Promise<CmsPag
   }
 }
 
-export function getCmsSection(page: CmsPage | undefined, sectionKey: string): CmsSection | undefined {
+export function getCmsSection(
+  page: CmsPage | undefined,
+  sectionKey: string,
+): CmsSection | undefined {
   return page?.sections.find((sec) => sec.sectionKey === sectionKey);
 }
 
@@ -579,7 +649,13 @@ async function fetchCmsFormInternal(formKey: string, lang?: string): Promise<Cms
     const res = await apiFetch<{
       form_key: string;
       title?: string | null;
-      fields: { name: string; label: string; field_type: string; required: boolean; options?: string[] | null }[];
+      fields: {
+        name: string;
+        label: string;
+        field_type: string;
+        required: boolean;
+        options?: string[] | null;
+      }[];
     }>(`/cms/forms/${formKey}${query}`, undefined, WE_TRAVEL_API_ROOT_URL);
     return {
       formKey: res.form_key,
@@ -602,7 +678,9 @@ async function fetchCmsFormInternal(formKey: string, lang?: string): Promise<Cms
 // the literal string "true"/"false"); otherwise the same string is both.
 export function parseCmsOption(raw: string): { value: string; label: string } {
   const sep = raw.indexOf("::");
-  return sep === -1 ? { value: raw, label: raw } : { value: raw.slice(0, sep), label: raw.slice(sep + 2) };
+  return sep === -1
+    ? { value: raw, label: raw }
+    : { value: raw.slice(0, sep), label: raw.slice(sep + 2) };
 }
 
 export type PublicParticipant = {
@@ -666,10 +744,12 @@ async function createBookingInternal(payload: BookingPayload): Promise<BookingRe
 }
 
 async function confirmBookingPaymentInternal(paymentIntentId: string) {
-  return apiFetch<{ status: string; paymentStatus: string; bookingId: string; bookingStatus: string | null }>(
-    "/bookings/confirm-payment",
-    { method: "POST", body: JSON.stringify({ paymentIntentId }) },
-  );
+  return apiFetch<{
+    status: string;
+    paymentStatus: string;
+    bookingId: string;
+    bookingStatus: string | null;
+  }>("/bookings/confirm-payment", { method: "POST", body: JSON.stringify({ paymentIntentId }) });
 }
 
 export type InquiryPayload = {
@@ -736,7 +816,7 @@ export type NewsletterPayload = {
 
 async function subscribeNewsletterInternal(payload: NewsletterPayload) {
   let result = { status: "subscribed" };
-  
+
   // 1. If user checked "Yes, subscribe me", register email in the newsletter list (triggers welcome email)
   if (payload.subscribeNewsletter) {
     try {
@@ -749,7 +829,7 @@ async function subscribeNewsletterInternal(payload: NewsletterPayload) {
       console.error("[newsletter] subscription call failed:", err);
     }
   }
-  
+
   // 2. Register as a complete inquiry lead in the backend so it maps to the CRM, lists, etc.
   try {
     await apiFetch(
@@ -766,10 +846,10 @@ async function subscribeNewsletterInternal(payload: NewsletterPayload) {
           inquiryType: payload.inquiryType,
           message: payload.message || "Newsletter subscription request.",
           language: payload.language,
-          subscribeNewsletter: payload.subscribeNewsletter
-        })
+          subscribeNewsletter: payload.subscribeNewsletter,
+        }),
       },
-      TRIP_SERVICE_API_BASE_URL
+      TRIP_SERVICE_API_BASE_URL,
     );
   } catch (err) {
     console.error("[newsletter] inquiry sync failed:", err);
@@ -783,7 +863,7 @@ async function subscribeNewsletterInternal(payload: NewsletterPayload) {
     phone: payload.phone,
     source: `Trips Portal Newsletter (${payload.destination})`,
   });
-  
+
   return result;
 }
 
@@ -897,9 +977,10 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
             price: staticMatch.price ?? base.price,
             status: (staticMatch.status ?? "Open") as "Open" | "Completed" | "Sold out",
             // Merge departures from static data if API returned none
-            departures: (base.departures && base.departures.length > 0)
-              ? base.departures
-              : (staticMatch.departures ?? []),
+            departures:
+              base.departures && base.departures.length > 0
+                ? base.departures
+                : (staticMatch.departures ?? []),
           };
         }
         return {
@@ -909,6 +990,31 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
             : normalizeTripStatus(item.status, item.returnDate ?? item.departureDate),
         };
       });
+
+    // Any other published trip with a destination, a real price and a scheduled date --
+    // e.g. one created via Admin Portal -> Destination -> Trip -- also gets an "Open"
+    // (orange) pin on the map automatically, even if it isn't in the curated
+    // MAP_TRIP_SLUGS list above, and even though it was never a WordPress import
+    // (the `source=wordpress_import` filter above only ever returns the curated
+    // set, so a second, unfiltered fetch is required to find these at all).
+    try {
+      const allRes = await apiFetch<PublicTourListResponse>(`/tours?site=trip&limit=2000`);
+      const extraOpenTrips = allRes.data
+        .filter((item) => {
+          if (allow.has(item.slug)) return false;
+          const hasDestination = !!(item.city || item.country || item.title);
+          const hasPrice =
+            !!item.price && !/on request|a petici[oó]n|sur demande/i.test(item.price);
+          const hasDate =
+            (item.departures && item.departures.length > 0) || !!item.departureDate || !!item.dates;
+          const hasCoords = item.lat != null && item.lng != null;
+          return hasDestination && hasPrice && hasDate && hasCoords;
+        })
+        .map((item) => ({ ...toTrip(item), status: "Open" as const }));
+      standardTrips = [...standardTrips, ...extraOpenTrips];
+    } catch {
+      // Best effort only — the curated set above still renders.
+    }
   } catch {
     standardTrips = TRIPS.filter((t) => allow.has(t.slug)).map((t) => ({
       ...t,
@@ -921,7 +1027,10 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
     if (!fetchedSlugs.has(slug)) {
       const staticTrip = TRIPS.find((t) => t.slug === slug);
       if (staticTrip) {
-        standardTrips.push({ ...staticTrip, status: (staticTrip.status ?? "Open") as "Open" | "Completed" | "Sold out" });
+        standardTrips.push({
+          ...staticTrip,
+          status: (staticTrip.status ?? "Open") as "Open" | "Completed" | "Sold out",
+        });
       }
     }
   }
@@ -1006,9 +1115,9 @@ export async function fetchCmsForm(formKey: string, lang?: string): Promise<CmsF
 // the we_travel_service's require_customer_login guard reliably.
 export async function createBooking(payload: BookingPayload): Promise<BookingResult> {
   const { authToken, ...body } = payload;
-  const BOOKING_API_URL = (import.meta.env.VITE_API_BASE_URL
+  const BOOKING_API_URL = import.meta.env.VITE_API_BASE_URL
     ? `${import.meta.env.VITE_API_BASE_URL}/public`
-    : "http://localhost:8000/we-travel/api/v1/public");
+    : "http://localhost:8000/we-travel/api/v1/public";
   const res = await fetch(`${BOOKING_API_URL}/bookings`, {
     method: "POST",
     headers: {
@@ -1031,10 +1140,13 @@ export type PublicDiscountResult = {
   message?: string;
 };
 
-export async function validatePublicDiscount(code: string, tripSlug: string): Promise<PublicDiscountResult> {
-  const BOOKING_API_URL = (import.meta.env.VITE_API_BASE_URL
+export async function validatePublicDiscount(
+  code: string,
+  tripSlug: string,
+): Promise<PublicDiscountResult> {
+  const BOOKING_API_URL = import.meta.env.VITE_API_BASE_URL
     ? `${import.meta.env.VITE_API_BASE_URL}/public`
-    : "http://localhost:8000/we-travel/api/v1/public");
+    : "http://localhost:8000/we-travel/api/v1/public";
   const res = await fetch(`${BOOKING_API_URL}/bookings/validate-discount`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1048,9 +1160,9 @@ export async function validatePublicDiscount(code: string, tripSlug: string): Pr
 }
 
 export async function confirmBookingPayment(paymentIntentId: string) {
-  const BOOKING_API_URL = (import.meta.env.VITE_API_BASE_URL
+  const BOOKING_API_URL = import.meta.env.VITE_API_BASE_URL
     ? `${import.meta.env.VITE_API_BASE_URL}/public`
-    : "http://localhost:8000/we-travel/api/v1/public");
+    : "http://localhost:8000/we-travel/api/v1/public";
   const res = await fetch(`${BOOKING_API_URL}/bookings/confirm-payment`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1058,7 +1170,9 @@ export async function confirmBookingPayment(paymentIntentId: string) {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail ?? err.error ?? `Payment confirmation failed with status ${res.status}`);
+    throw new Error(
+      err.detail ?? err.error ?? `Payment confirmation failed with status ${res.status}`,
+    );
   }
   return res.json();
 }
@@ -1375,7 +1489,8 @@ export const DEFAULT_MOT_TRIPS: MotTripListItem[] = [
     currency: "EUR",
     starting_price: 1490,
     min_days: 4,
-    hero_image: "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
+    hero_image:
+      "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
   },
   {
     id: "mot-lyon-and-basel",
@@ -1386,7 +1501,8 @@ export const DEFAULT_MOT_TRIPS: MotTripListItem[] = [
     currency: "EUR",
     starting_price: 1850,
     min_days: 5,
-    hero_image: "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
+    hero_image:
+      "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
   },
 ];
 
@@ -1397,8 +1513,10 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
     title: "Sur de Francia — de Marsella a Firminy",
     destination: "Marsella, Firminy y Ronchamp",
     country: "Francia",
-    summary: "Descubre obras maestras icónicas de Le Corbusier y maestros modernos franceses a lo largo de la costa mediterránea por Provenza y Firminy.",
-    hero_image: "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
+    summary:
+      "Descubre obras maestras icónicas de Le Corbusier y maestros modernos franceses a lo largo de la costa mediterránea por Provenza y Firminy.",
+    hero_image:
+      "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
     gallery: [
       "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
       "https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=1200&q=80",
@@ -1421,18 +1539,54 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
     booking_conditions: ["Cancelación flexible hasta 30 días antes de la salida."],
     cancellation_terms: ["Reembolso completo menos depósito hasta 30 días antes del inicio."],
     packages: [
-      { id: "pkg-std", name: "Paquete Estándar", description: "Hoteles de 4 estrellas y visitas arquitectónicas guiadas", price: 1490 },
+      {
+        id: "pkg-std",
+        name: "Paquete Estándar",
+        description: "Hoteles de 4 estrellas y visitas arquitectónicas guiadas",
+        price: 1490,
+      },
     ],
     addons: [],
     itinerary: [
-      { id: "day-1", day_number: 1, title: "Llegada a Marsella y Unité d'Habitation", body: "Check-in en el hotel y visita a la famosa Cité Radieuse de Le Corbusier." },
-      { id: "day-2", day_number: 2, title: "Arquitectura de Marsella y MuCEM", body: "Visita guiada al MuCEM y a las intervenciones arquitectónicas del puerto viejo." },
-      { id: "day-3", day_number: 3, title: "Viaje a Firminy y Complejo Le Corbusier", body: "Descubre el mayor conjunto arquitectónico de Le Corbusier en Europa." },
-      { id: "day-4", day_number: 4, title: "Excursión a la Capilla de Ronchamp y Salida", body: "Visita a Notre Dame du Haut en Ronchamp antes del traslado de salida." },
+      {
+        id: "day-1",
+        day_number: 1,
+        title: "Llegada a Marsella y Unité d'Habitation",
+        body: "Check-in en el hotel y visita a la famosa Cité Radieuse de Le Corbusier.",
+      },
+      {
+        id: "day-2",
+        day_number: 2,
+        title: "Arquitectura de Marsella y MuCEM",
+        body: "Visita guiada al MuCEM y a las intervenciones arquitectónicas del puerto viejo.",
+      },
+      {
+        id: "day-3",
+        day_number: 3,
+        title: "Viaje a Firminy y Complejo Le Corbusier",
+        body: "Descubre el mayor conjunto arquitectónico de Le Corbusier en Europa.",
+      },
+      {
+        id: "day-4",
+        day_number: 4,
+        title: "Excursión a la Capilla de Ronchamp y Salida",
+        body: "Visita a Notre Dame du Haut en Ronchamp antes del traslado de salida.",
+      },
     ],
     highlights: [
-      { id: "h-1", sort_order: 1, title: "Unité d'Habitation Marsella", description: "La pionera ciudad vertical de vivienda moderna de Le Corbusier." },
-      { id: "h-2", sort_order: 2, title: "Complejo Firminy-Vert", description: "El mayor sitio urbano de Le Corbusier en Europa incluyendo la Iglesia de San Pedro." },
+      {
+        id: "h-1",
+        sort_order: 1,
+        title: "Unité d'Habitation Marsella",
+        description: "La pionera ciudad vertical de vivienda moderna de Le Corbusier.",
+      },
+      {
+        id: "h-2",
+        sort_order: 2,
+        title: "Complejo Firminy-Vert",
+        description:
+          "El mayor sitio urbano de Le Corbusier en Europa incluyendo la Iglesia de San Pedro.",
+      },
     ],
   },
   "lyon-and-basel": {
@@ -1441,8 +1595,10 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
     title: "Lyon y Basilea — Le Corbusier y el Rin",
     destination: "Lyon, La Tourette y Basilea",
     country: "Francia / Suiza",
-    summary: "Explora el Convento de Sainte Marie de La Tourette, el Vitra Design Campus en Weil am Rhein y joyas de la arquitectura contemporánea de Basilea.",
-    hero_image: "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
+    summary:
+      "Explora el Convento de Sainte Marie de La Tourette, el Vitra Design Campus en Weil am Rhein y joyas de la arquitectura contemporánea de Basilea.",
+    hero_image:
+      "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
     gallery: [
       "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
     ],
@@ -1464,19 +1620,60 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
     booking_conditions: ["Cancelación flexible hasta 30 días antes de la salida."],
     cancellation_terms: ["Reembolso completo menos depósito hasta 30 días antes del inicio."],
     packages: [
-      { id: "pkg-std", name: "Paquete Estándar", description: "Hoteles de 4 estrellas, entrada al Vitra Campus y visitas guiadas", price: 1850 },
+      {
+        id: "pkg-std",
+        name: "Paquete Estándar",
+        description: "Hoteles de 4 estrellas, entrada al Vitra Campus y visitas guiadas",
+        price: 1850,
+      },
     ],
     addons: [],
     itinerary: [
-      { id: "day-1", day_number: 1, title: "Llegada a Lyon y Casco Antiguo", body: "Check-in en el hotel de Lyon y paseo de orientación." },
-      { id: "day-2", day_number: 2, title: "Convento Sainte Marie de La Tourette", body: "Excursión de día completo al monasterio obra maestra de Le Corbusier en Éveux." },
-      { id: "day-3", day_number: 3, title: "Traslado a Basilea y Paseo por el Rin", body: "Viaje escénico en tren cruzando la frontera hacia Basilea, Suiza." },
-      { id: "day-4", day_number: 4, title: "Vitra Design Campus y Weil am Rhein", body: "Explora edificios de Frank Gehry, Zaha Hadid, Herzog & de Meuron y Tadao Ando." },
-      { id: "day-5", day_number: 5, title: "Arquitectura Contemporánea de Basilea y Salida", body: "Visita a la Fondation Beyeler y al Kunstmuseum Basel antes de la salida." },
+      {
+        id: "day-1",
+        day_number: 1,
+        title: "Llegada a Lyon y Casco Antiguo",
+        body: "Check-in en el hotel de Lyon y paseo de orientación.",
+      },
+      {
+        id: "day-2",
+        day_number: 2,
+        title: "Convento Sainte Marie de La Tourette",
+        body: "Excursión de día completo al monasterio obra maestra de Le Corbusier en Éveux.",
+      },
+      {
+        id: "day-3",
+        day_number: 3,
+        title: "Traslado a Basilea y Paseo por el Rin",
+        body: "Viaje escénico en tren cruzando la frontera hacia Basilea, Suiza.",
+      },
+      {
+        id: "day-4",
+        day_number: 4,
+        title: "Vitra Design Campus y Weil am Rhein",
+        body: "Explora edificios de Frank Gehry, Zaha Hadid, Herzog & de Meuron y Tadao Ando.",
+      },
+      {
+        id: "day-5",
+        day_number: 5,
+        title: "Arquitectura Contemporánea de Basilea y Salida",
+        body: "Visita a la Fondation Beyeler y al Kunstmuseum Basel antes de la salida.",
+      },
     ],
     highlights: [
-      { id: "h-1", sort_order: 1, title: "Convento de La Tourette", description: "El monasterio brutalista dominico de Le Corbusier." },
-      { id: "h-2", sort_order: 2, title: "Vitra Campus", description: "Parque arquitectónico de nivel mundial con arquitectos de renombre internacional." },
+      {
+        id: "h-1",
+        sort_order: 1,
+        title: "Convento de La Tourette",
+        description: "El monasterio brutalista dominico de Le Corbusier.",
+      },
+      {
+        id: "h-2",
+        sort_order: 2,
+        title: "Vitra Campus",
+        description:
+          "Parque arquitectónico de nivel mundial con arquitectos de renombre internacional.",
+      },
     ],
   },
 };
@@ -1484,9 +1681,12 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
 // Approximate map coordinates for the canonical Make-Your-Own-Trip routes, so
 // they always get a pin on the homepage world map even when the text-based
 // coordinate lookup below can't place them (e.g. "lyon-and-basel").
-const MOT_MAP_COORDS: Record<string, { lat: number; lng: number; country: string; continent: string }> = {
+const MOT_MAP_COORDS: Record<
+  string,
+  { lat: number; lng: number; country: string; continent: string }
+> = {
   "southern-france": { lat: 43.2965, lng: 5.3698, country: "France", continent: "Europe" }, // Marseille
-  "lyon-and-basel": { lat: 45.764, lng: 4.8357, country: "France", continent: "Europe" },   // Lyon
+  "lyon-and-basel": { lat: 45.764, lng: 4.8357, country: "France", continent: "Europe" }, // Lyon
 };
 
 // Known destination coordinates so a newly admin-created Make Your Own Trip still
@@ -1497,77 +1697,91 @@ const MOT_KNOWN_DESTINATION_COORDS: Record<
   { lat: number; lng: number; country?: string; continent?: string }
 > = {
   "los angeles": { lat: 34.0522, lng: -118.2437, country: "USA", continent: "North America" },
-  "california": { lat: 36.7783, lng: -119.4179, country: "USA", continent: "North America" },
+  california: { lat: 36.7783, lng: -119.4179, country: "USA", continent: "North America" },
   "san francisco": { lat: 37.7749, lng: -122.4194, country: "USA", continent: "North America" },
-  "seattle": { lat: 47.6062, lng: -122.3321, country: "USA", continent: "North America" },
-  "vancouver": { lat: 49.2827, lng: -123.1207, country: "Canada", continent: "North America" },
-  "chicago": { lat: 41.8781, lng: -87.6298, country: "USA", continent: "North America" },
+  seattle: { lat: 47.6062, lng: -122.3321, country: "USA", continent: "North America" },
+  vancouver: { lat: 49.2827, lng: -123.1207, country: "Canada", continent: "North America" },
+  chicago: { lat: 41.8781, lng: -87.6298, country: "USA", continent: "North America" },
   "new york": { lat: 40.7128, lng: -74.006, country: "USA", continent: "North America" },
-  "miami": { lat: 25.7617, lng: -80.1918, country: "USA", continent: "North America" },
-  "boston": { lat: 42.3601, lng: -71.0589, country: "USA", continent: "North America" },
+  miami: { lat: 25.7617, lng: -80.1918, country: "USA", continent: "North America" },
+  boston: { lat: 42.3601, lng: -71.0589, country: "USA", continent: "North America" },
   "mexico city": { lat: 19.4326, lng: -99.1332, country: "Mexico", continent: "North America" },
-  "brazil": { lat: -15.7975, lng: -47.8919, country: "Brazil", continent: "South America" },
-  "brasil": { lat: -15.7975, lng: -47.8919, country: "Brazil", continent: "South America" },
-  "india": { lat: 20.5937, lng: 78.9629, country: "India", continent: "Asia" },
-  "mumbai": { lat: 19.076, lng: 72.8777, country: "India", continent: "Asia" },
-  "delhi": { lat: 28.6139, lng: 77.209, country: "India", continent: "Asia" },
-  "jaipur": { lat: 26.9124, lng: 75.7873, country: "India", continent: "Asia" },
-  "buenos aires": { lat: -34.6037, lng: -58.3816, country: "Argentina", continent: "South America" },
-  "montevideo": { lat: -34.9011, lng: -56.1645, country: "Uruguay", continent: "South America" },
+  brazil: { lat: -15.7975, lng: -47.8919, country: "Brazil", continent: "South America" },
+  brasil: { lat: -15.7975, lng: -47.8919, country: "Brazil", continent: "South America" },
+  india: { lat: 20.5937, lng: 78.9629, country: "India", continent: "Asia" },
+  mumbai: { lat: 19.076, lng: 72.8777, country: "India", continent: "Asia" },
+  delhi: { lat: 28.6139, lng: 77.209, country: "India", continent: "Asia" },
+  jaipur: { lat: 26.9124, lng: 75.7873, country: "India", continent: "Asia" },
+  "buenos aires": {
+    lat: -34.6037,
+    lng: -58.3816,
+    country: "Argentina",
+    continent: "South America",
+  },
+  montevideo: { lat: -34.9011, lng: -56.1645, country: "Uruguay", continent: "South America" },
   "rio de janeiro": { lat: -22.9068, lng: -43.1729, country: "Brazil", continent: "South America" },
   "sao paulo": { lat: -23.5505, lng: -46.6333, country: "Brazil", continent: "South America" },
-  "helsinki": { lat: 60.1699, lng: 24.9384, country: "Finland", continent: "Europe" },
-  "marseille": { lat: 43.2965, lng: 5.3698, country: "France", continent: "Europe" },
-  "firminy": { lat: 45.3985, lng: 4.2919, country: "France", continent: "Europe" },
-  "lyon": { lat: 45.764, lng: 4.8357, country: "France", continent: "Europe" },
-  "basel": { lat: 47.5596, lng: 7.5886, country: "Switzerland", continent: "Europe" },
-  "nice": { lat: 43.7102, lng: 7.262, country: "France", continent: "Europe" },
-  "paris": { lat: 48.8566, lng: 2.3522, country: "France", continent: "Europe" },
-  "barcelona": { lat: 41.3851, lng: 2.1734, country: "Spain", continent: "Europe" },
-  "madrid": { lat: 40.4168, lng: -3.7038, country: "Spain", continent: "Europe" },
-  "seville": { lat: 37.3891, lng: -5.9845, country: "Spain", continent: "Europe" },
-  "porto": { lat: 41.1579, lng: -8.6291, country: "Portugal", continent: "Europe" },
-  "lisbon": { lat: 38.7223, lng: -9.1393, country: "Portugal", continent: "Europe" },
-  "london": { lat: 51.5074, lng: -0.1278, country: "United Kingdom", continent: "Europe" },
-  "rome": { lat: 41.9028, lng: 12.4964, country: "Italy", continent: "Europe" },
-  "milan": { lat: 45.4642, lng: 9.19, country: "Italy", continent: "Europe" },
-  "venice": { lat: 45.4408, lng: 12.3155, country: "Italy", continent: "Europe" },
-  "berlin": { lat: 52.52, lng: 13.405, country: "Germany", continent: "Europe" },
-  "amsterdam": { lat: 52.3676, lng: 4.9041, country: "Netherlands", continent: "Europe" },
-  "rotterdam": { lat: 51.9244, lng: 4.4777, country: "Netherlands", continent: "Europe" },
-  "vienna": { lat: 48.2082, lng: 16.3738, country: "Austria", continent: "Europe" },
-  "copenhagen": { lat: 55.6761, lng: 12.5683, country: "Denmark", continent: "Europe" },
-  "oslo": { lat: 59.9139, lng: 10.7522, country: "Norway", continent: "Europe" },
-  "stockholm": { lat: 59.3293, lng: 18.0686, country: "Sweden", continent: "Europe" },
-  "zurich": { lat: 47.3769, lng: 8.5417, country: "Switzerland", continent: "Europe" },
-  "athens": { lat: 37.9838, lng: 23.7275, country: "Greece", continent: "Europe" },
-  "istanbul": { lat: 41.0082, lng: 28.9784, country: "Turkey", continent: "Europe" },
-  "marrakech": { lat: 31.6295, lng: -7.9811, country: "Morocco", continent: "Africa" },
-  "casablanca": { lat: 33.5731, lng: -7.5898, country: "Morocco", continent: "Africa" },
-  "dubai": { lat: 25.2048, lng: 55.2708, country: "UAE", continent: "Asia" },
-  "doha": { lat: 25.2854, lng: 51.531, country: "Qatar", continent: "Asia" },
+  helsinki: { lat: 60.1699, lng: 24.9384, country: "Finland", continent: "Europe" },
+  marseille: { lat: 43.2965, lng: 5.3698, country: "France", continent: "Europe" },
+  firminy: { lat: 45.3985, lng: 4.2919, country: "France", continent: "Europe" },
+  lyon: { lat: 45.764, lng: 4.8357, country: "France", continent: "Europe" },
+  basel: { lat: 47.5596, lng: 7.5886, country: "Switzerland", continent: "Europe" },
+  nice: { lat: 43.7102, lng: 7.262, country: "France", continent: "Europe" },
+  paris: { lat: 48.8566, lng: 2.3522, country: "France", continent: "Europe" },
+  barcelona: { lat: 41.3851, lng: 2.1734, country: "Spain", continent: "Europe" },
+  madrid: { lat: 40.4168, lng: -3.7038, country: "Spain", continent: "Europe" },
+  seville: { lat: 37.3891, lng: -5.9845, country: "Spain", continent: "Europe" },
+  porto: { lat: 41.1579, lng: -8.6291, country: "Portugal", continent: "Europe" },
+  lisbon: { lat: 38.7223, lng: -9.1393, country: "Portugal", continent: "Europe" },
+  london: { lat: 51.5074, lng: -0.1278, country: "United Kingdom", continent: "Europe" },
+  rome: { lat: 41.9028, lng: 12.4964, country: "Italy", continent: "Europe" },
+  milan: { lat: 45.4642, lng: 9.19, country: "Italy", continent: "Europe" },
+  venice: { lat: 45.4408, lng: 12.3155, country: "Italy", continent: "Europe" },
+  berlin: { lat: 52.52, lng: 13.405, country: "Germany", continent: "Europe" },
+  amsterdam: { lat: 52.3676, lng: 4.9041, country: "Netherlands", continent: "Europe" },
+  rotterdam: { lat: 51.9244, lng: 4.4777, country: "Netherlands", continent: "Europe" },
+  vienna: { lat: 48.2082, lng: 16.3738, country: "Austria", continent: "Europe" },
+  copenhagen: { lat: 55.6761, lng: 12.5683, country: "Denmark", continent: "Europe" },
+  oslo: { lat: 59.9139, lng: 10.7522, country: "Norway", continent: "Europe" },
+  stockholm: { lat: 59.3293, lng: 18.0686, country: "Sweden", continent: "Europe" },
+  zurich: { lat: 47.3769, lng: 8.5417, country: "Switzerland", continent: "Europe" },
+  athens: { lat: 37.9838, lng: 23.7275, country: "Greece", continent: "Europe" },
+  istanbul: { lat: 41.0082, lng: 28.9784, country: "Turkey", continent: "Europe" },
+  marrakech: { lat: 31.6295, lng: -7.9811, country: "Morocco", continent: "Africa" },
+  casablanca: { lat: 33.5731, lng: -7.5898, country: "Morocco", continent: "Africa" },
+  dubai: { lat: 25.2048, lng: 55.2708, country: "UAE", continent: "Asia" },
+  doha: { lat: 25.2854, lng: 51.531, country: "Qatar", continent: "Asia" },
   "abu dhabi": { lat: 24.4539, lng: 54.3773, country: "UAE", continent: "Asia" },
-  "tokyo": { lat: 35.6762, lng: 139.6503, country: "Japan", continent: "Asia" },
-  "kyoto": { lat: 35.0116, lng: 135.7681, country: "Japan", continent: "Asia" },
-  "osaka": { lat: 34.6937, lng: 135.5023, country: "Japan", continent: "Asia" },
-  "beijing": { lat: 39.9042, lng: 116.4074, country: "China", continent: "Asia" },
-  "shanghai": { lat: 31.2304, lng: 121.4737, country: "China", continent: "Asia" },
+  tokyo: { lat: 35.6762, lng: 139.6503, country: "Japan", continent: "Asia" },
+  kyoto: { lat: 35.0116, lng: 135.7681, country: "Japan", continent: "Asia" },
+  osaka: { lat: 34.6937, lng: 135.5023, country: "Japan", continent: "Asia" },
+  beijing: { lat: 39.9042, lng: 116.4074, country: "China", continent: "Asia" },
+  shanghai: { lat: 31.2304, lng: 121.4737, country: "China", continent: "Asia" },
   "hong kong": { lat: 22.3193, lng: 114.1694, country: "Hong Kong", continent: "Asia" },
-  "singapore": { lat: 1.3521, lng: 103.8198, country: "Singapore", continent: "Asia" },
-  "sydney": { lat: -33.8688, lng: 151.2093, country: "Australia", continent: "Oceania" },
-  "melbourne": { lat: -37.8136, lng: 144.9631, country: "Australia", continent: "Oceania" },
+  singapore: { lat: 1.3521, lng: 103.8198, country: "Singapore", continent: "Asia" },
+  sydney: { lat: -33.8688, lng: 151.2093, country: "Australia", continent: "Oceania" },
+  melbourne: { lat: -37.8136, lng: 144.9631, country: "Australia", continent: "Oceania" },
 };
 
 // Resolves a pin position for any Make Your Own Trip -- the two canonical routes
 // (Southern France / Lyon & Basel) use exact coordinates, everything else (including
 // trips created later from the Admin Portal) is matched from its destination/title
 // text against MOT_KNOWN_DESTINATION_COORDS so it still gets plotted automatically.
-function resolveMotCoords(mot: MotTripListItem): { lat: number | null; lng: number | null; country?: string; continent?: string } {
-  const cleanSlug = mot.slug.toLowerCase().replace(/^(mot-|make-your-own-trip-|make-your-own-trip\/)/, "");
+function resolveMotCoords(mot: MotTripListItem): {
+  lat: number | null;
+  lng: number | null;
+  country?: string;
+  continent?: string;
+} {
+  const cleanSlug = mot.slug
+    .toLowerCase()
+    .replace(/^(mot-|make-your-own-trip-|make-your-own-trip\/)/, "");
   const forced = MOT_MAP_COORDS[normalizeMotSlug(cleanSlug)] ?? MOT_MAP_COORDS[cleanSlug];
   if (forced) return forced;
   const text = `${mot.title || ""} ${mot.destination || ""} ${mot.slug || ""}`.toLowerCase();
-  const sorted = Object.entries(MOT_KNOWN_DESTINATION_COORDS).sort((a, b) => b[0].length - a[0].length);
+  const sorted = Object.entries(MOT_KNOWN_DESTINATION_COORDS).sort(
+    (a, b) => b[0].length - a[0].length,
+  );
   for (const [key, coords] of sorted) {
     if (text.includes(key)) return coords;
   }
@@ -1578,18 +1792,19 @@ export function motTripToMapTrip(mot: MotTripListItem): Trip {
   const destination = mot.destination || mot.title || "Viaje de arquitectura a medida";
   const coords = resolveMotCoords(mot);
   return {
-    slug: mot.slug.startsWith("make-your-own-trip") || mot.slug.startsWith("mot")
-      ? mot.slug
-      : `mot-${mot.slug}`,
+    slug:
+      mot.slug.startsWith("make-your-own-trip") || mot.slug.startsWith("mot")
+        ? mot.slug
+        : `mot-${mot.slug}`,
     destination: mot.title || destination,
     country: coords.country || mot.destination || "Internacional",
     continent: coords.continent,
-    image: mot.hero_image || "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
+    image:
+      mot.hero_image ||
+      "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
     month: "Fechas flexibles",
     dates: "Elija sus fechas",
-    price: mot.starting_price
-      ? `Desde €${Math.round(mot.starting_price)}`
-      : "Bajo petición",
+    price: mot.starting_price ? `Desde €${Math.round(mot.starting_price)}` : "Bajo petición",
     status: "Open",
     duration: `${mot.min_days || 3}+ días`,
     lat: coords.lat,
@@ -1622,39 +1837,130 @@ async function motFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function normalizeMotSlug(slug: string): string {
   if (!slug) return "";
-  const s = slug.toLowerCase().replace(/^(mot-|make-your-own-trip-|make-your-own-trip\/)/, "").trim();
-  if (s === "sur-de-francia" || s === "sud-de-la-france" || s === "trip-architecture-south-of-france" || s === "southern-france") {
+  const s = slug
+    .toLowerCase()
+    .replace(/^(mot-|make-your-own-trip-|make-your-own-trip\/)/, "")
+    .trim();
+  if (
+    s === "sur-de-francia" ||
+    s === "sud-de-la-france" ||
+    s === "trip-architecture-south-of-france" ||
+    s === "southern-france"
+  ) {
     return "southern-france";
   }
-  if (s === "lyon-y-basilea" || s === "lyon-et-bale" || s === "lyon-et-bâle" || s === "lyon-and-basel") {
+  if (
+    s === "lyon-y-basilea" ||
+    s === "lyon-et-bale" ||
+    s === "lyon-et-bâle" ||
+    s === "lyon-and-basel"
+  ) {
     return "lyon-and-basel";
   }
   return s;
 }
 
 const MOT_MONTH_MAP: Record<string, number> = {
-  jan: 0, january: 0, ene: 0, enero: 0, janv: 0, janvier: 0,
-  feb: 1, february: 1, febr: 1, febrero: 1, fevr: 1, fevrier: 1,
-  mar: 2, march: 2, marzo: 2, mars: 2,
-  apr: 3, april: 3, abr: 3, abril: 3, avr: 3, avril: 3,
-  may: 4, mayo: 4, mai: 4,
-  jun: 5, june: 5, junio: 5, juin: 5,
-  jul: 6, july: 6, julio: 6, juil: 6, juillet: 6,
-  aug: 7, august: 7, ago: 7, agosto: 7, aout: 7,
-  sep: 8, september: 8, septiembre: 8, sept: 8, septembre: 8,
-  oct: 9, october: 9, octubre: 9, octobre: 9,
-  nov: 10, november: 10, noviembre: 10, novembre: 10,
-  dec: 11, december: 11, dic: 11, diciembre: 11, decembre: 11,
+  jan: 0,
+  january: 0,
+  ene: 0,
+  enero: 0,
+  janv: 0,
+  janvier: 0,
+  feb: 1,
+  february: 1,
+  febr: 1,
+  febrero: 1,
+  fevr: 1,
+  fevrier: 1,
+  mar: 2,
+  march: 2,
+  marzo: 2,
+  mars: 2,
+  apr: 3,
+  april: 3,
+  abr: 3,
+  abril: 3,
+  avr: 3,
+  avril: 3,
+  may: 4,
+  mayo: 4,
+  mai: 4,
+  jun: 5,
+  june: 5,
+  junio: 5,
+  juin: 5,
+  jul: 6,
+  july: 6,
+  julio: 6,
+  juil: 6,
+  juillet: 6,
+  aug: 7,
+  august: 7,
+  ago: 7,
+  agosto: 7,
+  aout: 7,
+  sep: 8,
+  september: 8,
+  septiembre: 8,
+  sept: 8,
+  septembre: 8,
+  oct: 9,
+  october: 9,
+  octubre: 9,
+  octobre: 9,
+  nov: 10,
+  november: 10,
+  noviembre: 10,
+  novembre: 10,
+  dec: 11,
+  december: 11,
+  dic: 11,
+  diciembre: 11,
+  decembre: 11,
 };
 
 const MOT_WEEKDAY_MAP: Record<string, number> = {
-  sun: 0, sunday: 0, dom: 0, domingo: 0, dim: 0, dimanche: 0,
-  mon: 1, monday: 1, lun: 1, lunes: 1, lundi: 1,
-  tue: 2, tuesday: 2, mar: 2, martes: 2, mardi: 2,
-  wed: 3, wednesday: 3, mie: 3, miercoles: 3, mer: 3, mercredi: 3,
-  thu: 4, thursday: 4, jue: 4, jueves: 4, jeu: 4, jeudi: 4,
-  fri: 5, friday: 5, vie: 5, viernes: 5, ven: 5, vendredi: 5,
-  sat: 6, saturday: 6, sab: 6, sabado: 6, sam: 6, samedi: 6,
+  sun: 0,
+  sunday: 0,
+  dom: 0,
+  domingo: 0,
+  dim: 0,
+  dimanche: 0,
+  mon: 1,
+  monday: 1,
+  lun: 1,
+  lunes: 1,
+  lundi: 1,
+  tue: 2,
+  tuesday: 2,
+  mar: 2,
+  martes: 2,
+  mardi: 2,
+  wed: 3,
+  wednesday: 3,
+  mie: 3,
+  miercoles: 3,
+  mer: 3,
+  mercredi: 3,
+  thu: 4,
+  thursday: 4,
+  jue: 4,
+  jueves: 4,
+  jeu: 4,
+  jeudi: 4,
+  fri: 5,
+  friday: 5,
+  vie: 5,
+  viernes: 5,
+  ven: 5,
+  vendredi: 5,
+  sat: 6,
+  saturday: 6,
+  sab: 6,
+  sabado: 6,
+  sam: 6,
+  samedi: 6,
 };
 
 export function computeAvailableDatesForTrip(trip: MotTrip, targetYear?: number): string[] {
@@ -1684,7 +1990,7 @@ export function computeAvailableDatesForTrip(trip: MotTrip, targetYear?: number)
   const leadDays = trip.booking_lead_days ?? 14;
   const now = new Date();
   const earliestDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + leadDays);
-  
+
   const currentYear = now.getFullYear();
   const years = targetYear ? [targetYear] : [currentYear, currentYear + 1];
 
@@ -1747,15 +2053,21 @@ export async function fetchMotTripDetail(slug: string): Promise<MotTrip | undefi
       `/mot/public/trips/${encodeURIComponent(normalizedSlug)}`,
       undefined,
       WE_TRAVEL_API_ROOT_URL,
-    ).catch(() => apiFetch<MotTrip>(
-      `/mot/public/trips/${encodeURIComponent(cleanSlug)}`,
-      undefined,
-      WE_TRAVEL_API_ROOT_URL,
-    )).catch(() => apiFetch<MotTrip>(
-      `/mot/public/trips/${encodeURIComponent(slug)}`,
-      undefined,
-      WE_TRAVEL_API_ROOT_URL,
-    ));
+    )
+      .catch(() =>
+        apiFetch<MotTrip>(
+          `/mot/public/trips/${encodeURIComponent(cleanSlug)}`,
+          undefined,
+          WE_TRAVEL_API_ROOT_URL,
+        ),
+      )
+      .catch(() =>
+        apiFetch<MotTrip>(
+          `/mot/public/trips/${encodeURIComponent(slug)}`,
+          undefined,
+          WE_TRAVEL_API_ROOT_URL,
+        ),
+      );
     if (t) {
       return {
         ...t,
@@ -1778,7 +2090,11 @@ export async function fetchMotTripDetail(slug: string): Promise<MotTrip | undefi
   } catch (error) {
     console.warn(`[fetchMotTripDetail] no MOT trip "${slug}":`, error);
   }
-  return DEFAULT_MOT_TRIP_DETAILS[normalizedSlug] ?? DEFAULT_MOT_TRIP_DETAILS[cleanSlug] ?? DEFAULT_MOT_TRIP_DETAILS[slug];
+  return (
+    DEFAULT_MOT_TRIP_DETAILS[normalizedSlug] ??
+    DEFAULT_MOT_TRIP_DETAILS[cleanSlug] ??
+    DEFAULT_MOT_TRIP_DETAILS[slug]
+  );
 }
 
 export const fetchMotTrip = fetchMotTripDetail;
@@ -1792,7 +2108,10 @@ export const fetchMotTrip = fetchMotTripDetail;
 // the browser from the request path entirely. `motFetch` itself is unchanged
 // and is fine server-side (no CORS server-to-server).
 
-async function fetchMotAvailableDatesInternal(slug: string, year?: number): Promise<MotAvailableDates> {
+async function fetchMotAvailableDatesInternal(
+  slug: string,
+  year?: number,
+): Promise<MotAvailableDates> {
   return motFetch<MotAvailableDates>(
     `/trips/${encodeURIComponent(slug)}/available-dates${year ? `?year=${year}` : ""}`,
   );
@@ -1800,7 +2119,10 @@ async function fetchMotAvailableDatesInternal(slug: string, year?: number): Prom
 const getMotAvailableDatesServer = createServerFn({ method: "GET" })
   .validator((p: { slug: string; year?: number }) => p)
   .handler(async ({ data }) => fetchMotAvailableDatesInternal(data.slug, data.year));
-export async function fetchMotAvailableDates(slug: string, year?: number): Promise<MotAvailableDates> {
+export async function fetchMotAvailableDates(
+  slug: string,
+  year?: number,
+): Promise<MotAvailableDates> {
   return getMotAvailableDatesServer({ data: { slug, year } });
 }
 
@@ -1834,7 +2156,9 @@ type MotFlightSearchPayload = {
   low_cost?: boolean;
   multi_destination?: boolean;
 };
-async function searchMotFlightsInternal(payload: MotFlightSearchPayload): Promise<MotFlightSearchResult> {
+async function searchMotFlightsInternal(
+  payload: MotFlightSearchPayload,
+): Promise<MotFlightSearchResult> {
   const r = await motFetch<MotFlightSearchResult>("/flights/search", {
     method: "POST",
     body: JSON.stringify(payload),
@@ -1850,7 +2174,9 @@ const searchMotFlightsServer = createServerFn({ method: "POST" })
   .validator((p: MotFlightSearchPayload) => p)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   .handler(async ({ data }): Promise<any> => searchMotFlightsInternal(data));
-export async function searchMotFlights(payload: MotFlightSearchPayload): Promise<MotFlightSearchResult> {
+export async function searchMotFlights(
+  payload: MotFlightSearchPayload,
+): Promise<MotFlightSearchResult> {
   // MotFlightResult's `[k: string]: unknown` index signature defeats createServerFn's
   // serialisable-return inference, so the server fn is typed loosely and re-cast here.
   return (await searchMotFlightsServer({ data: payload })) as MotFlightSearchResult;
@@ -1892,7 +2218,10 @@ export async function createMotBooking(payload: MotCheckoutPayload): Promise<Mot
   return createMotBookingServer({ data: payload });
 }
 
-async function confirmMotPaymentInternal(bookingId: string, paymentIntentId: string): Promise<MotCheckoutResponse> {
+async function confirmMotPaymentInternal(
+  bookingId: string,
+  paymentIntentId: string,
+): Promise<MotCheckoutResponse> {
   return motFetch<MotCheckoutResponse>("/checkout/confirm", {
     method: "POST",
     body: JSON.stringify({ booking_id: bookingId, payment_intent_id: paymentIntentId }),
