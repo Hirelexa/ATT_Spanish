@@ -31,7 +31,11 @@ export function ReviewsSection() {
   // refreshes this list instantly, without a manual refresh.
   useEffect(() => {
     return subscribeRealtime(({ event_type }) => {
-      if (event_type === "review.created" || event_type === "review.updated" || event_type === "review.deleted") {
+      if (
+        event_type === "review.created" ||
+        event_type === "review.updated" ||
+        event_type === "review.deleted"
+      ) {
         fetchReviews().then((data) => setReviews(data.map(toReview)));
       }
     });
@@ -70,20 +74,36 @@ export function ReviewsSection() {
 
   // Wrap around the array (rather than slicing) so fewer-than-PAGE_SIZE
   // remaining reviews still fill four slots by continuing from the start.
-  const visible = Array.from({ length: Math.min(PAGE_SIZE, reviews.length) }, (_, i) =>
-    reviews[(page * PAGE_SIZE + i) % reviews.length]
+  const visible = Array.from(
+    { length: Math.min(PAGE_SIZE, reviews.length) },
+    (_, i) => reviews[(page * PAGE_SIZE + i) % reviews.length],
   );
-  const goPrev = () => { setPage((p) => (p - 1 + pageCount) % pageCount); resetTimer(); };
-  const goNext = () => { setPage((p) => (p + 1) % pageCount); resetTimer(); };
-  const goTo = (p: number) => { setPage(p); resetTimer(); };
+  const goPrev = () => {
+    setPage((p) => (p - 1 + pageCount) % pageCount);
+    resetTimer();
+  };
+  const goNext = () => {
+    setPage((p) => (p + 1) % pageCount);
+    resetTimer();
+  };
+  const goTo = (p: number) => {
+    setPage(p);
+    resetTimer();
+  };
 
   return (
     <section id="reviews" className="border-b border-[var(--ink)]">
       <div className="px-6 md:px-10 pt-6 md:pt-10 pb-6">
-        <div className="text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]/80 mb-6">03 / Reviews</div>
+        <div className="text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]/80 mb-6">
+          03 / Opiniones
+        </div>
         <div className="border border-[var(--ink)] bg-[var(--paleblue)] p-6 md:p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-3 md:gap-4">
-            <img src="/images/google-maps-pin.png" alt="Google Maps" className="w-10 h-10 md:w-12 md:h-12 object-contain shrink-0" />
+            <img
+              src="/images/google-maps-pin.png"
+              alt="Google Maps"
+              className="w-10 h-10 md:w-12 md:h-12 object-contain shrink-0"
+            />
             <span className="text-6xl md:text-7xl font-bold leading-none">5.0</span>
             <div>
               <div className="flex gap-0.5 text-[var(--coral)]">
@@ -92,7 +112,9 @@ export function ReviewsSection() {
                 ))}
               </div>
               <div className="mt-1 text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]">
-                {reviews.length > 0 ? `${reviews.length} reviews on Google` : "Reviews on Google"}
+                {reviews.length > 0
+                  ? `${reviews.length} opiniones en Google`
+                  : "Opiniones en Google"}
               </div>
             </div>
           </div>
@@ -102,13 +124,20 @@ export function ReviewsSection() {
             rel="noreferrer"
             className="btn-coral btn-coral-hover shrink-0 flex items-center gap-2"
           >
-            <img src="/images/google-maps-pin.png" alt="Google" className="w-4 h-4 object-contain shrink-0 bg-white rounded-full p-0.5" />
-            <span>Read reviews on Google</span> <span aria-hidden>→</span>
+            <img
+              src="/images/google-maps-pin.png"
+              alt="Google"
+              className="w-4 h-4 object-contain shrink-0 bg-white rounded-full p-0.5"
+            />
+            <span>Ver opiniones en Google</span> <span aria-hidden>→</span>
           </a>
         </div>
       </div>
       <div className="relative overflow-hidden">
-        <div key={page} className="reviews-fade grid grid-cols-1 md:grid-cols-2 border-t border-[var(--ink)]">
+        <div
+          key={page}
+          className="reviews-fade grid grid-cols-1 md:grid-cols-2 border-t border-[var(--ink)]"
+        >
           {visible.map((r, i) => (
             <blockquote
               key={page * PAGE_SIZE + i}
@@ -117,7 +146,11 @@ export function ReviewsSection() {
               <p className="text-lg uppercase leading-tight tracking-[0.02em]">"{r.q}"</p>
               <footer className="text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]/80 flex items-center gap-1.5">
                 {r.a.includes("Google") && (
-                  <img src="/images/google-maps-pin.png" alt="Google" className="w-3.5 h-3.5 object-contain shrink-0" />
+                  <img
+                    src="/images/google-maps-pin.png"
+                    alt="Google"
+                    className="w-3.5 h-3.5 object-contain shrink-0"
+                  />
                 )}
                 <span>{r.a}</span>
               </footer>
@@ -128,7 +161,7 @@ export function ReviewsSection() {
           <>
             <button
               type="button"
-              aria-label="Previous reviews"
+              aria-label="Opiniones anteriores"
               onClick={goPrev}
               className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-full border border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--coral)] hover:text-white transition-colors"
             >
@@ -136,7 +169,7 @@ export function ReviewsSection() {
             </button>
             <button
               type="button"
-              aria-label="Next reviews"
+              aria-label="Opiniones siguientes"
               onClick={goNext}
               className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-full border border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--coral)] hover:text-white transition-colors"
             >
@@ -151,9 +184,12 @@ export function ReviewsSection() {
             <button
               key={i}
               type="button"
-              aria-label={`Show page ${i + 1}`}
+              aria-label={`Mostrar página ${i + 1}`}
               onClick={() => goTo(i)}
-              className={"h-1.5 w-6 rounded-full transition-colors " + (i === page ? "bg-[var(--coral)]" : "bg-[var(--ink)]/20")}
+              className={
+                "h-1.5 w-6 rounded-full transition-colors " +
+                (i === page ? "bg-[var(--coral)]" : "bg-[var(--ink)]/20")
+              }
             />
           ))}
         </div>

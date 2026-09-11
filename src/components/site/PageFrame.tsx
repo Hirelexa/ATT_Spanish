@@ -4,6 +4,17 @@ import { HeaderMarquee } from "./HeaderMarquee";
 import { VerticalNav, MobileNav, DEFAULT_NAV, type NavItem } from "./VerticalNav";
 import { Footer } from "./Footer";
 import { BackButton } from "./BackButton";
+import { getSiteLang } from "@/lib/i18n";
+
+// This site is a single-language deployment (VITE_SITE_LANG baked in at build
+// time) — the CMS-driven marquee/footer must default to THAT language, never
+// "ENG". Getting this wrong is what caused the marquee to flash the correct
+// text then flip to English a moment later: the language selector below is a
+// legacy multi-language-in-one-site leftover kept for the optional in-page
+// toggle, but defaulting its state to "ENG" fired a first (wrong) CMS fetch
+// on every load, which occasionally resolved *after* the corrected one.
+const SITE_LANG_TO_CMS: Record<string, string> = { en: "ENG", es: "ESP", fr: "FRA" };
+const DEFAULT_CMS_LANG = SITE_LANG_TO_CMS[getSiteLang()] ?? "ENG";
 
 export function LanguageSelector({
   value,
@@ -55,16 +66,20 @@ export function PageFrame({
   backButtonFallback?: string;
 }) {
   const router = useRouter();
-  const [lang, setLang] = useState("ENG");
+  const [lang, setLang] = useState(DEFAULT_CMS_LANG);
   const isHome = router.state.location.pathname === "/";
   const shouldShowBack = showBackButton !== undefined ? showBackButton : !isHome;
 
   useEffect(() => {
-    // Read from cookie
+    // Only the optional in-page language selector (handleLangChange below)
+    // should ever override the site's own language via this cookie — it's
+    // not read as a "default", so a first-time visitor with no cookie simply
+    // keeps DEFAULT_CMS_LANG instead of transiently flashing English.
     const match = document.cookie.match(/trips_lang=([^;]+)/);
-    if (match) {
+    if (match && match[1] !== lang) {
       setLang(match[1]);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleLangChange = (newLang: string) => {
