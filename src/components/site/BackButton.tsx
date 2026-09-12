@@ -36,15 +36,17 @@ export function BackButton({
       <button
         type="button"
         onClick={handleBack}
-        aria-label="Volver a la página anterior"
+        aria-label={label ? `Volver: ${label}` : "Volver a la página anterior"}
         title="Volver"
         className={
-          "fixed top-[62px] left-[12px] sm:top-[68px] sm:left-[16px] md:top-[76px] md:left-[20px] z-[1000] inline-flex items-center justify-center gap-2 md:gap-2.5 h-[44px] md:h-[48px] px-4 md:px-5 rounded-md bg-[var(--paper)] text-[var(--ink)] border border-[var(--ink)] shadow-[2px_2px_0_0_var(--ink)] hover:bg-[var(--coral)] hover:text-white hover:shadow-[3px_3px_0_0_var(--ink)] active:translate-x-[1px] active:translate-y-[1px] transition-all duration-150 cursor-pointer font-mono font-extrabold uppercase text-xs md:text-sm tracking-wider group " +
+          "fixed top-[62px] left-[12px] sm:top-[68px] sm:left-[16px] md:top-[76px] md:left-[20px] z-[1000] inline-flex items-center justify-center h-[34px] sm:h-[38px] md:h-[40px] px-2 sm:px-2.5 rounded-md bg-[var(--paper)] text-[var(--ink)] border border-[var(--ink)] shadow-[2px_2px_0_0_var(--ink)] hover:bg-[var(--coral)] hover:text-white hover:shadow-[3px_3px_0_0_var(--ink)] hover:px-3 sm:hover:px-3.5 active:translate-x-[1px] active:translate-y-[1px] transition-all duration-300 ease-out cursor-pointer font-mono font-extrabold uppercase text-xs md:text-sm tracking-wider group overflow-hidden " +
           className
         }
       >
-        <ArrowLeft className="w-4 h-4 md:w-[18px] md:h-[18px] stroke-[2.5] transition-transform duration-150 group-hover:-translate-x-0.5" />
-        <span>{label}</span>
+        <ArrowLeft className="w-4 h-4 md:w-[18px] md:h-[18px] stroke-[2.5] shrink-0 transition-transform duration-200 group-hover:-translate-x-0.5" />
+        <span className="max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out group-hover:max-w-[100px] group-hover:opacity-100 group-hover:ml-1.5 md:group-hover:ml-2">
+          {label}
+        </span>
       </button>
     );
   }

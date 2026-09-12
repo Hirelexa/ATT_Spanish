@@ -2196,6 +2196,7 @@ export async function fetchMotAvailableDates(
 }
 
 type MotHotelSearchPayload = {
+  slug: string;
   city: string;
   checkin: string;
   checkout: string;
