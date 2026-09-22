@@ -63,11 +63,11 @@
 :root {
   --radius: 0rem;
   /* Paper / ink */
-  --paper: oklch(0.985 0.004 90); /* warm off-white */
-  --ink: oklch(0.14 0 0); /* near black */
-  --coral: oklch(0.68 0.19 32); /* coral / red-orange */
+  --paper: oklch(0.985 0.004 90);            /* warm off-white */
+  --ink: oklch(0.14 0 0);                    /* near black */
+  --coral: oklch(0.68 0.19 32);              /* coral / red-orange */
   --coral-foreground: oklch(0.985 0.004 90);
-  --paleblue: oklch(0.9 0.04 235); /* pale blue nav highlight */
+  --paleblue: oklch(0.90 0.04 235);          /* pale blue nav highlight */
 
   --background: var(--paper);
   --foreground: var(--ink);
@@ -151,12 +151,7 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  h1,
-  h2,
-  h3,
-  h4,
-  h5,
-  h6 {
+  h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-mono);
     letter-spacing: -0.01em;
   }
@@ -171,22 +166,18 @@ html {
 
 /* ---------- Marquee ---------- */
 @keyframes marquee {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
 }
 @utility marquee-track {
-  animation: marquee 60s linear infinite;
+  animation: marquee 40s linear infinite;
   white-space: nowrap;
   display: inline-flex;
   gap: 3rem;
   will-change: transform;
 }
 @utility marquee-fast {
-  animation: marquee 50s linear infinite;
+  animation: marquee 20s linear infinite;
   white-space: nowrap;
   display: inline-flex;
   gap: 3rem;
@@ -199,14 +190,8 @@ html {
 
 /* ---------- Hero image swap (hover a day → preview) ---------- */
 @keyframes hero-fade-in {
-  from {
-    opacity: 0;
-    transform: scale(1.04);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+  from { opacity: 0; transform: scale(1.04); }
+  to   { opacity: 1; transform: scale(1); }
 }
 @utility hero-fade {
   animation: hero-fade-in 500ms ease-out;
@@ -214,14 +199,8 @@ html {
 
 /* ---------- Reviews carousel rotation ---------- */
 @keyframes reviews-fade-in {
-  from {
-    opacity: 0;
-    transform: translateX(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
+  from { opacity: 0; transform: translateX(12px); }
+  to   { opacity: 1; transform: translateX(0); }
 }
 @utility reviews-fade {
   animation: reviews-fade-in 500ms ease-out;
@@ -251,17 +230,11 @@ html {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
-  transition:
-    transform 180ms ease,
-    background 180ms ease,
-    color 180ms ease;
+  transition: transform 180ms ease, background 180ms ease, color 180ms ease;
   cursor: pointer;
 }
 @utility btn-coral-hover {
-  &:hover {
-    background: var(--ink);
-    color: var(--paper);
-  }
+  &:hover { background: var(--ink); color: var(--paper); }
 }
 
 /* ---------- Vertical tab ---------- */
@@ -296,3 +269,4 @@ html {
 .nav-sub-label {
   font-size: 14px;
 }
+

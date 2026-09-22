@@ -4,6 +4,7 @@ import { PageFrame } from "@/components/site/PageFrame";
 import { BookingHelpDialog } from "@/components/site/BookingHelpDialog";
 import { MapSection } from "@/components/site/MapSection";
 import { CalendarGrid } from "@/components/site/CalendarGrid";
+import { BuildYourTripSection } from "@/components/site/BuildYourTripSection";
 import { FaqSection } from "@/components/site/FaqSection";
 import { HomeChatbot } from "@/components/site/HomeChatbot";
 import { MapHighlightProvider } from "@/components/site/MapHighlightContext";
@@ -52,6 +53,8 @@ function Index() {
   const mapMarqueeBottom = getCmsSection(cmsPage, "map_marquee_bottom");
   const scheduled = getCmsSection(cmsPage, "scheduled_packages");
   const proposed = getCmsSection(cmsPage, "proposed_trips");
+  const buildYourTrip = getCmsSection(cmsPage, "build_your_trip");
+  const buildYourTripCta = getCmsSection(cmsPage, "build_your_trip_cta");
   return (
     <PageFrame navCollapsible={false}>
       <section className="relative w-full flex-1 min-h-[560px] sm:min-h-[640px] lg:min-h-[720px] overflow-hidden border-b border-[var(--ink)]">
@@ -113,6 +116,19 @@ function Index() {
         <CalendarGrid
           trips={trips}
           scheduledTrips={mapTrips}
+          afterScheduled={
+            <BuildYourTripSection
+              copy={{
+                heading: buildYourTrip?.title ?? undefined,
+                subtitle: buildYourTrip?.subtitle ?? undefined,
+                intro: buildYourTrip?.body ?? undefined,
+                steps: buildYourTrip?.items
+                  ?.filter((i) => i.title)
+                  .map((i) => ({ title: i.title ?? "", body: i.body ?? "" })),
+                cta: buildYourTripCta?.title ?? undefined,
+              }}
+            />
+          }
           copy={{
             scheduledMarquee: scheduled?.body ?? undefined,
             scheduledHeading: scheduled?.title ?? undefined,

@@ -32,12 +32,13 @@ const FAQ_SCHEMA = {
   mainEntity: FAQS.map((f) => ({
     "@type": "Question",
     name: f.question,
-    acceptedAnswer: { "@type": "Answer", text: f.answer },
+    acceptedAnswer: {
+      "@type": "Answer",
+      text: f.answer,
+    },
   })),
 };
 
-// 3 en la izquierda, 2 en la derecha — la lista de una sola columna dejaba un
-// hueco vacío incómodo a la derecha en pantallas anchas.
 const LEFT_FAQS = FAQS.slice(0, 3);
 const RIGHT_FAQS = FAQS.slice(3);
 

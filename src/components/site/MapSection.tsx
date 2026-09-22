@@ -22,7 +22,15 @@ const FOOT =
 
 export type MapTripStatusCategory = "open" | "completed" | "catalog" | "customize";
 
+// A Make Your Own Trip pin, regardless of how its category ends up classified —
+// its map link must always point at /make-your-own-trip/$slug, never /trips/$slug.
+export function isMotMapTrip(trip: Pick<Trip, "slug">): boolean {
+  const s = (trip.slug || "").toLowerCase();
+  return s.startsWith("mot-") || s.startsWith("make-your-own-trip");
+}
+
 export function getTripStatusCategory(trip: Trip): MapTripStatusCategory {
+  if (trip.mapCategoryOverride) return trip.mapCategoryOverride;
   const cta = (trip.bookingCtaLabel || "").toLowerCase();
   const status = (trip.status || "").toLowerCase();
   const slug = (trip.slug || "").toLowerCase();
@@ -571,7 +579,7 @@ export function MapSection({
                       }}
                     >
                       {/* Clicking the pin navigates directly to the trip or customizer page */}
-                      {trip.statusCategory === "customize" ? (
+                      {trip.statusCategory === "customize" || isMotMapTrip(trip) ? (
                         <Link
                           to="/make-your-own-trip/$slug"
                           params={{ slug: trip.slug.replace(/^mot-/, "").replace(/^make-your-own-trip\//, "") }}
@@ -715,7 +723,7 @@ export function MapSection({
                 onMouseEnter={() => setHovered(active.slug)}
                 onMouseLeave={() => setHovered(null)}
               >
-                {active.statusCategory === "customize" ? (
+                {active.statusCategory === "customize" || isMotMapTrip(active) ? (
                   <Link
                     to="/make-your-own-trip/$slug"
                     params={{ slug: active.slug.replace(/^mot-/, "").replace(/^make-your-own-trip\//, "") }}
