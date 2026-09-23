@@ -27,15 +27,45 @@ export const Route = createFileRoute("/trips/")({
   component: TripsIndex,
 });
 
+const COMPLETED_SLUGS = new Set([
+  "architecture-trip-to-dubai-and-abu-dhabi",
+  "architecture-trip-andalusia",
+  "trip-of-architecture-and-design-milan",
+  "venice-art-biennale-architecture-2024",
+  "study-trip-to-copenhagen-2023",
+  "workshop-for-architectours-in-venice-2023",
+  "architecture-trip-to-oslo-norway",
+  "architectural-trip-to-seattle-and-vancouver",
+  "architecture-trip-to-andalusia-an-architecture-of-the-senses",
+  "milan-salone-del-mobile",
+  "venice-biennale-architecture-2025",
+  "professional-architectural-trip-to-barcelona-uia-congress-special-architectural-tours",
+  "hello-world",
+  "spanish-architecture-catalan-modernism",
+]);
+
+const COMPLETED_IMAGE_RE = /completed|complited|coperend/i;
+
+function isCompletedTrip(trip: { slug?: string; status?: string | null; image?: string | null; mapCategoryOverride?: string | null }): boolean {
+  if (trip.slug && COMPLETED_SLUGS.has(trip.slug)) return true;
+  const s = (trip.status || "").trim().toLowerCase();
+  if (s === "completed" || s === "complete" || s === "past" || s === "archived") return true;
+  if (trip.mapCategoryOverride === "completed") return true;
+  if (trip.image && COMPLETED_IMAGE_RE.test(trip.image)) return true;
+  if (trip.slug && trip.slug.toLowerCase().includes("completed")) return true;
+  return false;
+}
+
 function TripsIndex() {
   usePageZoom();
   const { trips: allTrips, destinations } = Route.useLoaderData();
   const { region: regionSlug } = Route.useSearch();
-  const regions = groupTripsByRegion(allTrips, destinations);
+  const activeTrips = allTrips.filter((t) => !isCompletedTrip(t));
+  const regions = groupTripsByRegion(activeTrips, destinations);
   const activeRegion = regions.find((r) => r.slug === regionSlug);
   const regionsToShow = activeRegion ? [activeRegion] : regions;
 
-  const headingCount = activeRegion ? activeRegion.trips.length : allTrips.length;
+  const headingCount = activeRegion ? activeRegion.trips.length : activeTrips.length;
 
   return (
     <PageFrame>

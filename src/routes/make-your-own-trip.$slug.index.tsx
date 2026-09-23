@@ -12,8 +12,7 @@ import {
   computeAvailableDatesForTrip,
   type MotTrip,
 } from "@/lib/api";
-import { PayPalScriptProvider } from "@paypal/react-paypal-js";
-import { MotBookingWizard, PAYPAL_CLIENT_ID } from "@/components/site/MotBookingWizard";
+import { MotBookingWizard } from "@/components/site/MotBookingWizard";
 
 export const Route = createFileRoute("/make-your-own-trip/$slug/")({
   staleTime: 0,
@@ -181,9 +180,7 @@ function MotLanding() {
       {/* Customization form revealed when user clicks "Customize & Book This Trip" */}
       {isCustomizing && (
         <div id="customize" className="scroll-mt-6 bg-[var(--paper)] border-t-2 border-[var(--ink)]">
-          <PayPalScriptProvider options={{ clientId: PAYPAL_CLIENT_ID, currency: trip.currency || "EUR", intent: "capture" }}>
-            <MotBookingWizard trip={trip} availableDates={availableDates} bankSettings={bankSettings} embedded={true} />
-          </PayPalScriptProvider>
+          <MotBookingWizard trip={trip} availableDates={availableDates} bankSettings={bankSettings} embedded={true} />
         </div>
       )}
     </PageFrame>

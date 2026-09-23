@@ -2929,7 +2929,7 @@ function BookInner({
                                 </tr>
                               ))}
 
-                              {quote.breakdown.discount && quote.breakdown.discount > 0 && (
+                              {(quote.breakdown.discount ?? 0) > 0 && (
                                 <tr className="bg-[#ecfdf5] text-[#047857]">
                                   <td className="p-3 font-bold">
                                     <span className="inline-flex items-center gap-1">
