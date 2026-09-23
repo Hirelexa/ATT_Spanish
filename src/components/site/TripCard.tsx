@@ -99,24 +99,15 @@ export type Trip = {
   checkoutQuestions?: any[];
   tasks?: any[];
   // Forces the world-map pin colour/category. Make Your Own Trip pins set this to
-  // "customize" so they render as green dots and route to the MYO booking page.
+  // "catalog" so they render as blue dots; routing still uses the slug (see
+  // MapSection.isMotMapTrip), so the pin still links to the MYO page.
   mapCategoryOverride?: "open" | "completed" | "catalog" | "customize";
 };
-
-// `toTrip()` (lib/api.ts) already swaps the backend's English "On request"
-// placeholder for a localized phrase on this site ("Bajo petición") before a
-// Trip ever reaches this component — so matching only the literal English
-// string here missed every localized trip and let the "Abierto" (Open) tag
-// through instead of "Bajo Petición". Match any of the known phrases.
-const ON_REQUEST_PRICE_RE = /^(on request|a?\s?bajo\s?petici[oó]n|sur demande)$/i;
-export function isOnRequestPrice(price?: string | null): boolean {
-  return !price || ON_REQUEST_PRICE_RE.test(price.trim());
-}
 
 // Trips with no confirmed price yet are still "Open" internally, but the badge should
 // read "On Request" instead of "Open" so visitors know pricing/dates aren't fixed.
 export function getTripStatusLabel(trip: Pick<Trip, "status" | "price">): string {
-  if ((trip.status ?? "Open") === "Open" && isOnRequestPrice(trip.price)) {
+  if ((trip.status ?? "Open") === "Open" && (!trip.price || trip.price.trim().toLowerCase() === "on request")) {
     return "Bajo Petición";
   }
   if (trip.status === "Completed") return "Completado";
@@ -125,11 +116,7 @@ export function getTripStatusLabel(trip: Pick<Trip, "status" | "price">): string
 }
 
 function formatShortDate(iso: string) {
-  return new Date(iso + "T00:00:00").toLocaleDateString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  return new Date(iso + "T00:00:00").toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
 }
 
 function DatePickerButton({ trip }: { trip: Trip }) {
@@ -233,8 +220,8 @@ export function TripCard({ trip }: { trip: Trip }) {
               trip.status === "Open"
                 ? "bg-[var(--coral)] text-white"
                 : trip.status === "Completed"
-                  ? "bg-neutral-600 text-neutral-200"
-                  : "bg-neutral-800 text-neutral-300"
+                ? "bg-neutral-600 text-neutral-200"
+                : "bg-neutral-800 text-neutral-300"
             }`}
           >
             {getTripStatusLabel(trip)}
@@ -257,19 +244,16 @@ export function TripCard({ trip }: { trip: Trip }) {
             }
           />
         ))}
-        {!isOnRequestPrice(trip.price) && (
+        {trip.price && trip.price.trim().toLowerCase() !== "on request" && (
           <span className="absolute top-3 right-3 bg-[var(--coral)] text-[var(--paper)] border border-[var(--ink)] px-2.5 py-1 text-xs md:text-sm tracking-[0.14em] uppercase font-bold">
             {trip.price}
           </span>
         )}
       </div>
       <div className="p-4 flex flex-col gap-1 flex-1">
-        <h3 className="text-xl md:text-2xl uppercase font-bold tracking-[0.05em]">
-          {trip.destination}
-        </h3>
+        <h3 className="text-xl md:text-2xl uppercase font-bold tracking-[0.05em]">{trip.destination}</h3>
         <span className="text-xs md:text-sm tracking-[0.12em] uppercase text-[var(--ink)]/80 font-semibold">
-          {trip.dates}
-          {trip.duration ? ` · ${trip.duration}` : ""}
+          {trip.dates}{trip.duration ? ` · ${trip.duration}` : ""}
         </span>
       </div>
       <div className="flex items-center justify-between bg-[var(--ink)] text-[var(--paper)] px-3.5 py-2.5 text-xs md:text-sm tracking-[0.14em] uppercase mt-auto font-bold">

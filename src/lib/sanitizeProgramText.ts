@@ -18,10 +18,7 @@ export function cleanRawMarkup(text: string): string {
   cleaned = cleaned.replace(/<!--[\s\S]*?-->/g, " ");
 
   // 2. Remove paired shortcodes with content: [caption]...[/caption], [embed]...[/embed], [gallery]...[/gallery], etc.
-  cleaned = cleaned.replace(
-    /\[(caption|embed|gallery|video|audio|wp_[\w]+|vc_[\w]+)[^\]]*\][\s\S]*?\[\/\1\]/gi,
-    " ",
-  );
+  cleaned = cleaned.replace(/\[(caption|embed|gallery|video|audio|wp_[\w]+|vc_[\w]+)[^\]]*\][\s\S]*?\[\/\1\]/gi, " ");
 
   // 3. Remove self-closing or standalone shortcodes: [gallery ...], [contact-form-7 ...], [ids="..."], etc.
   cleaned = cleaned.replace(/\[\/?[\w-]+(?:\s+[^\]]*)?\]/g, " ");
@@ -31,15 +28,7 @@ export function cleanRawMarkup(text: string): string {
 
   // 5. Remove leftover HTML attributes or broken image tag fragments,
   // e.g. alt="" width="1024" height="683" />, loading="lazy" decoding="async" />, class="...", etc.
-  // Matched generically (any bare `word="value"`), not by an English-only
-  // attribute-name list: the CMS backend translates this raw description text
-  // for this site verbatim, so "width"/"height" become "ancho"/"alto" — an
-  // English-only list left the translated fragment showing as literal visible
-  // text (e.g. ancho="1024" alto="683").
-  cleaned = cleaned.replace(
-    /\b[a-zà-ÿ][\wà-ÿ-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)\s*(?:\/?>)?/gi,
-    " ",
-  );
+  cleaned = cleaned.replace(/(?:alt|src|srcset|sizes|width|height|class|style|loading|decoding|data-[\w-]+)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)\s*(?:\/?>)?/gi, " ");
 
   // 6. Convert HTML line breaks / paragraph breaks to newlines before stripping remaining tags
   cleaned = cleaned.replace(/<br\s*\/?>/gi, "\n");
@@ -110,8 +99,7 @@ export function sanitizeAndFormatParagraphs(rawText: string): string[] {
 
     // For longer paragraphs, look for natural architectural transition points to split
     // Patterns like: ". In the afternoon,", ". After lunch,", ". High-speed train to", ". Evening concludes with", etc.
-    const transitionRegex =
-      /(?<=\.)\s+(?=(?:In the afternoon|In the evening|After lunch|Later in the day|Afterwards,|High-speed train to|Flight to|Evening dumpling|The day concludes|We then visit|Next,|Our afternoon|Our evening|Following lunch|The morning begins|We proceed to|In the morning|After check-in|Join our|Explore the|Visits include|Tour the|Travel by|Scenic train)\b)/i;
+    const transitionRegex = /(?<=\.)\s+(?=(?:In the afternoon|In the evening|After lunch|Later in the day|Afterwards,|High-speed train to|Flight to|Evening dumpling|The day concludes|We then visit|Next,|Our afternoon|Our evening|Following lunch|The morning begins|We proceed to|In the morning|After check-in|Join our|Explore the|Visits include|Tour the|Travel by|Scenic train)\b)/i;
 
     const parts = para.split(transitionRegex);
     if (parts.length > 1) {
