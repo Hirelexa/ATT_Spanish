@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useMapHighlight } from "./MapHighlightContext";
 import { CTAButton } from "./CTAButton";
@@ -14,24 +15,33 @@ const MONTHS_LONG = [
 ];
 
 function departureMonths(trip: Trip): { date: Date; year: number; month: number }[] {
-  const byMonth = new Map<number, { date: Date; year: number; month: number }>();
+  const byMonthYear = new Map<string, { date: Date; year: number; month: number }>();
+  const currentYear = new Date().getFullYear();
   for (const d of trip.departures ?? []) {
     const date = new Date(d.date);
     if (Number.isNaN(date.getTime())) continue;
+    const year = date.getUTCFullYear();
+    // Exclude departures from past years that have completed
+    if (year < currentYear) continue;
     const month = date.getUTCMonth();
-    const existing = byMonth.get(month);
+    const key = `${year}-${month}`;
+    const existing = byMonthYear.get(key);
     if (!existing || date.getTime() < existing.date.getTime()) {
-      byMonth.set(month, { date, year: date.getUTCFullYear(), month });
+      byMonthYear.set(key, { date, year, month });
     }
   }
-  if (byMonth.size === 0 && trip.departureDate) {
+  if (byMonthYear.size === 0 && trip.departureDate) {
     const date = new Date(trip.departureDate);
     if (!Number.isNaN(date.getTime())) {
-      const month = date.getUTCMonth();
-      byMonth.set(month, { date, year: date.getUTCFullYear(), month });
+      const year = date.getUTCFullYear();
+      if (year >= currentYear) {
+        const month = date.getUTCMonth();
+        const key = `${year}-${month}`;
+        byMonthYear.set(key, { date, year, month });
+      }
     }
   }
-  return Array.from(byMonth.values());
+  return Array.from(byMonthYear.values());
 }
 
 const TOP =
@@ -319,10 +329,13 @@ export function CalendarGrid({
   trips,
   scheduledTrips,
   copy = {},
+  afterScheduled,
 }: {
   trips: Trip[];
   scheduledTrips?: Trip[];
   copy?: CalendarGridCopy;
+  // Rendered directly below the scheduled-departures calendar, above the proposed trips.
+  afterScheduled?: ReactNode;
 }) {
   const { hovered, setHovered } = useMapHighlight();
   const marqueeText = copy.scheduledMarquee || TOP;
@@ -368,6 +381,31 @@ export function CalendarGrid({
     }
   }
 
+  // Seed dummy slugs that duplicate the canonical 7 WordPress trips
+  const SEED_DUPLICATE_SLUGS = new Set([
+    "brasil", "tokyo", "marseille", "japan", "brazil", "south-of-france", "france",
+    "argentina", "morocco", "chicago", "finland", "helsinki",
+  ]);
+
+  // Also include all dynamic trips (e.g. newly created Destination -> Trip or Admin Calendar scheduled trips) with departures
+  for (const t of sourceTrips) {
+    if (!t || seenSlugs.has(t.slug)) continue;
+    if (SEED_DUPLICATE_SLUGS.has(t.slug.toLowerCase())) continue;
+
+    const hasDepartures = (t.departures && t.departures.length > 0) || Boolean(t.departureDate);
+    if (hasDepartures) {
+      seenSlugs.add(t.slug);
+      let tripItem = t;
+      if ((!tripItem.departures || tripItem.departures.length === 0) && tripItem.departureDate) {
+        tripItem = {
+          ...tripItem,
+          departures: [{ tourId: tripItem.slug, date: tripItem.departureDate, availableSlots: 10 }],
+        };
+      }
+      calendarTrips.push(tripItem);
+    }
+  }
+
   const openTrips = calendarTrips.filter((t) => {
     const hasDepartures = (t.departures?.length ?? 0) > 0 || Boolean(t.departureDate);
     return hasDepartures;
@@ -375,9 +413,26 @@ export function CalendarGrid({
 
   const entriesByKey = new Map<string, MonthEntry[]>();
   const entriesByMonth = new Map<number, MonthEntry[]>();
+
+  const CANONICAL_SLUG_BY_MONTH_KEY = new Map<string, string>([
+    ["2026-7", "architecture-trip-to-helsinki-alvar-aalto"],
+    ["2026-10", "architecture-trip-to-argentinauruguay"],
+    ["2026-11", "a-journey-through-moroccan-architecture-rabat-casablanca-marrakech"],
+    ["2027-0", "architectural-trip-to-brazil"],
+    ["2027-2", "architecture-trip-to-japan-tradition-contemporary-copy"],
+    ["2027-3", "trip-architecture-south-of-france"],
+    ["2027-4", "architecture-trip-to-chicago"],
+  ]);
+
   for (const trip of openTrips) {
     for (const { month, date, year } of departureMonths(trip)) {
       const key = `${year}-${month}`;
+      const canonicalSlug = CANONICAL_SLUG_BY_MONTH_KEY.get(key);
+      if (canonicalSlug && trip.slug !== canonicalSlug) {
+        // Enforce that canonical months (Jan 2027, Mar 2027, Apr 2027, etc.) only contain their canonical WordPress trip
+        continue;
+      }
+
       const listKey = entriesByKey.get(key) ?? [];
       if (!listKey.some((e) => e.trip.destination === trip.destination || e.trip.slug === trip.slug)) {
         listKey.push({ trip, date, year });
@@ -496,8 +551,8 @@ export function CalendarGrid({
       </div>
 
       {/* Marquee ticker */}
-      <div className="border-b border-[var(--ink)] overflow-hidden bg-[var(--paper)]">
-        <div className="marquee-fast py-3 text-[12px] tracking-[0.22em] uppercase font-bold">
+      <div className="border-b border-[var(--ink)] overflow-hidden bg-[var(--paper)] h-[48px] md:h-[56px] flex items-center">
+        <div className="marquee-fast text-[14px] md:text-[16px] tracking-[0.22em] uppercase font-bold">
           <span>{marqueeText} </span>
           <span aria-hidden>{marqueeText} </span>
         </div>
@@ -556,6 +611,8 @@ export function CalendarGrid({
           </p>
         </div>
       )}
+
+      {afterScheduled}
 
       {/* Spacer band */}
       <div className="h-6 md:h-10 bg-[var(--paper)] border-b border-[var(--ink)]" />

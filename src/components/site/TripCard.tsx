@@ -99,7 +99,8 @@ export type Trip = {
   checkoutQuestions?: any[];
   tasks?: any[];
   // Forces the world-map pin colour/category. Make Your Own Trip pins set this to
-  // "customize" so they render as green dots and route to the MYO booking page.
+  // "catalog" so they render as blue dots; routing still uses the slug (see
+  // MapSection.isMotMapTrip), so the pin still links to the MYO page.
   mapCategoryOverride?: "open" | "completed" | "catalog" | "customize";
 };
 

@@ -1,17 +1,35 @@
+import { useEffect, useState } from "react";
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { PageFrame } from "@/components/site/PageFrame";
 import { MotTripHeader } from "@/components/site/MotTripHeader";
 import { TripGridDetail, type DetailedItem } from "@/components/site/TripGridDetail";
 import type { Trip } from "@/components/site/TripCard";
-import { fetchMotTripDetail, type MotTrip } from "@/lib/api";
+import {
+  fetchMotTrip,
+  fetchBankTransferSettings,
+  type BankTransferSettings,
+  fetchMotAvailableDates,
+  computeAvailableDatesForTrip,
+  type MotTrip,
+} from "@/lib/api";
+import { MotBookingWizard } from "@/components/site/MotBookingWizard";
 
 export const Route = createFileRoute("/make-your-own-trip/$slug/")({
   staleTime: 0,
   gcTime: 0,
   loader: async ({ params }) => {
-    const trip = await fetchMotTripDetail(params.slug);
+    const trip = await fetchMotTrip(params.slug);
     if (!trip) throw notFound();
-    return { trip };
+    const currentYear = new Date().getFullYear();
+    const [dates, bankSettings] = await Promise.all([
+      fetchMotAvailableDates(params.slug, currentYear).catch(() => null),
+      fetchBankTransferSettings().catch(() => undefined),
+    ]);
+    let availableDates = dates?.available_dates ?? [];
+    if (!availableDates.length) {
+      availableDates = computeAvailableDatesForTrip(trip);
+    }
+    return { trip, availableDates, bankSettings };
   },
   head: ({ loaderData }) => {
     if (!loaderData) return { meta: [{ title: "Viaje no encontrado — Artchitectours" }] };
@@ -47,7 +65,7 @@ function toTripShape(m: MotTrip): Trip {
   const cheapest = pkgs.length
     ? Math.min(...pkgs.map((p) => p.price).filter((n) => n > 0))
     : m.starting_price;
-  const price = cheapest > 0 ? `${m.currency === "USD" ? "$" : "€"}${Math.round(cheapest)}` : "A consultar";
+  const price = cheapest > 0 ? `${m.currency} ${Math.round(cheapest)}` : "A consultar";
   return {
     slug: m.slug,
     destination: m.title,
@@ -70,12 +88,12 @@ function toTripShape(m: MotTrip): Trip {
     highlights: m.highlights.map((h) =>
       [h.title, h.description].filter(Boolean).join(" — "),
     ),
-    hotels: m.city_nights.map((c) => `${c.nights} noche${c.nights === 1 ? "" : "s"} en ${c.city}`),
+    hotels: m.city_nights.map((c) => `${c.nights} ${c.nights === 1 ? "noche" : "noches"} en ${c.city}`),
     included: [],
     notIncluded: [],
     bookingConditions: m.booking_conditions ?? [],
     cancellation: m.cancellation_terms ?? [],
-    addons: m.addons.map((a) => `${a.title}: ${m.currency === "USD" ? "$" : "€"}${Math.round(a.price)}`),
+    addons: m.addons.map((a) => `${a.title}: ${m.currency} ${Math.round(a.price)}`),
     packages: pkgs.map((p) => ({
       id: p.id,
       name: p.name,
@@ -92,10 +110,28 @@ function toTripShape(m: MotTrip): Trip {
 }
 
 function MotLanding() {
-  const { trip } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const goBook = () =>
-    navigate({ to: "/make-your-own-trip/$slug/book", params: { slug: trip.slug } });
+  const { trip, availableDates, bankSettings } = Route.useLoaderData();
+  const [isCustomizing, setIsCustomizing] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.hash === "#customize") {
+      setIsCustomizing(true);
+      setTimeout(() => {
+        const el = document.getElementById("customize");
+        el?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+    }
+  }, []);
+
+  const goBook = () => {
+    setIsCustomizing(true);
+    setTimeout(() => {
+      const el = document.getElementById("customize");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 60);
+  };
 
   const mapped = toTripShape(trip);
   const pkgPrices = (trip.packages ?? []).map((p) => p.price).filter((n) => n > 0);
@@ -105,7 +141,7 @@ function MotLanding() {
     image: h.image_url ?? null,
   }));
   const addonsDetailed: DetailedItem[] = trip.addons.map((a) => ({
-    text: `${a.title}: ${trip.currency === "USD" ? "$" : "€"}${Math.round(a.price)}`,
+    text: `${a.title}: ${trip.currency} ${Math.round(a.price)}`,
     image: a.image_url ?? null,
   }));
 
@@ -130,6 +166,7 @@ function MotLanding() {
         onCustomizeClick={goBook}
       />
 
+      {/* Same 3-column detail UI as every regular trip */}
       <div className="p-4 md:p-8 bg-[var(--paper)] border-b border-[var(--ink)]">
         <TripGridDetail
           key={trip.slug}
@@ -139,6 +176,13 @@ function MotLanding() {
           addonsDetailed={addonsDetailed}
         />
       </div>
+
+      {/* Customization form revealed when user clicks "Customize & Book This Trip" */}
+      {isCustomizing && (
+        <div id="customize" className="scroll-mt-6 bg-[var(--paper)] border-t-2 border-[var(--ink)]">
+          <MotBookingWizard trip={trip} availableDates={availableDates} bankSettings={bankSettings} embedded={true} />
+        </div>
+      )}
     </PageFrame>
   );
 }
