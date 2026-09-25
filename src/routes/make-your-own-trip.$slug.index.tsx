@@ -114,7 +114,13 @@ function MotLanding() {
   const [isCustomizing, setIsCustomizing] = useState(false);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.location.hash === "#customize") {
+    // Also open the wizard when the customer comes back from their bank
+    // (Global Payments return URL carries ?bank_booking=…), so it can show
+    // the payment status instead of the plain trip page.
+    if (
+      typeof window !== "undefined" &&
+      (window.location.hash === "#customize" || /[?&]bank_booking=/.test(window.location.href))
+    ) {
       setIsCustomizing(true);
       setTimeout(() => {
         const el = document.getElementById("customize");

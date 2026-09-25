@@ -1387,6 +1387,13 @@ export interface MotCheckoutResponse {
   client_secret?: string | null;
   payment_intent_id?: string | null;
   paypal_order_id?: string | null;
+  /** Global Payments Open Banking (Bank Transfer → pay by bank). */
+  bank_transaction_id?: string | null;
+  bank_redirect_url?: string | null;
+  /** false only on a http://localhost dev site with no return bridge — the bank's
+   *  "Return to merchant" can't reach us, so the bank opens in a new tab. */
+  bank_return_reachable?: boolean | null;
+  paid_amount?: number;
   schedule: MotScheduleOut[];
 }
 export interface MotHotelResult {
@@ -1787,7 +1794,9 @@ export interface MotCheckoutPayload {
   }>;
   flight_notes?: string;
   flight_mode?: "own" | "recommended" | "arrange";
-  payment_method: "paypal" | "card" | "bank" | "stripe" | string;
+  payment_method: "paypal" | "card" | "bank" | "openbank" | "stripe" | string;
+  /** openbank only — where Global Payments sends the customer back after their bank. */
+  bank_return_url?: string;
   newsletter_subscribed?: boolean;
   privacy_consent?: boolean;
   discount_code?: string;
@@ -1879,6 +1888,25 @@ export async function confirmMotPaypalPayment(
     method: "POST",
     body: JSON.stringify({ order_id: orderId }),
   });
+}
+
+// ── Global Payments Open Banking ("Bank Transfer" → pay by bank) ──────────
+// The backend looks the status up server-to-server with Global Payments; the
+// browser redirect back from the bank is never trusted on its own.
+export async function fetchMotBankPaymentStatus(bookingId: string): Promise<MotCheckoutResponse> {
+  return motFetch<MotCheckoutResponse>(`/checkout/${encodeURIComponent(bookingId)}/bank-status`, {
+    method: "POST",
+  });
+}
+
+export async function retryMotBankPayment(
+  bookingId: string,
+  returnUrl: string,
+): Promise<{ bank_transaction_id: string; bank_redirect_url: string; bank_return_reachable: boolean }> {
+  return motFetch<{ bank_transaction_id: string; bank_redirect_url: string; bank_return_reachable: boolean }>(
+    `/checkout/${encodeURIComponent(bookingId)}/bank-retry`,
+    { method: "POST", body: JSON.stringify({ bank_return_url: returnUrl }) },
+  );
 }
 
 async function fetchDestinationsInternal(): Promise<Destination[]> {
