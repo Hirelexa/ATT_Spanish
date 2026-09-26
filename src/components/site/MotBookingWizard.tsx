@@ -55,7 +55,8 @@ import {
   type Rooms,
 } from "@/lib/travellerRules";
 import { CO2_MAX, CO2_MIN, parseCo2Amount } from "@/lib/co2Offset";
-import { AlertCircle, Bed, Building2, Calendar, CheckCircle2, ChevronDown, ChevronUp, Clock, CreditCard, ExternalLink, FileText, Leaf, Loader2, Luggage, Mail, MapPin, Plane, ShieldCheck, Tag, Users } from "lucide-react";
+import { MotBankPaymentStatus, bankReturnUrl, readBankBookingParam } from "@/components/site/MotBankPaymentStatus";
+import { AlertCircle, Bed, Building2, Calendar, CheckCircle2, ChevronDown, ChevronUp, Clock, CreditCard, ExternalLink, FileText, Landmark, Leaf, Loader2, Luggage, Mail, MapPin, Plane, ShieldCheck, Tag, Users } from "lucide-react";
 import {
   fetchMotTrip,
   fetchBankTransferSettings,
@@ -155,7 +156,22 @@ const PAYMENT_COPY = {
   reserveDue: (amount: string) => `Reservar — ${amount} a abonar`,
   wireInstructionsTitle: "Instrucciones de Transferencia Bancaria",
   wireReferenceNotice: (ref: string) => `Por favor indique la referencia ${ref} como concepto de la transferencia.`,
+  // Global Payments Open Banking (pay by bank), offered inside "Bank Transfer"
+  bankInstant: "Pagar por transferencia instantánea",
+  bankInstantTag: "Instantáneo · Seguro",
+  bankWire: "Transferencia bancaria manual",
+  bankInstantDescription:
+    "Paga directamente desde tu cuenta bancaria. Serás redirigido para elegir tu banco y aprobar el pago en tu aplicación bancaria — sin tarjeta. Procesado de forma segura por Global Payments.",
+  bankInstantPending:
+    "Tu reserva queda como Pago pendiente mientras tu banco procesa la transferencia. Solo se confirma, y se envía el e-mail de confirmación, una vez recibido el pago.",
+  bankInstantUnavailable: (ccy: string) =>
+    `El pago bancario instantáneo solo está disponible para viajes en EUR. Para ${ccy}, utiliza la transferencia bancaria manual que aparece abajo.`,
+  continueToBank: (amount: string) => `Continuar a tu banco — ${amount}`,
+  redirectingToBank: "Redirigiendo a tu banco…",
 };
+
+// Global Payments Open Banking only settles EUR (SEPA) and GBP.
+const BANK_INSTANT_CURRENCIES = new Set(["EUR", "GBP"]);
 
 function formatRoomSummary(r: { single: number; double: number; twin: number }) {
   const parts: string[] = [];
@@ -524,6 +540,19 @@ function BookInner({
   // "card" pays by credit/debit card without a PayPal account, via PayPal's card
   // funding source — still processed entirely through PayPal, not Stripe.
   const [paymentMethod, setPaymentMethod] = useState<"paypal" | "card" | "bank">("card");
+  // Inside "Bank Transfer": instant pay-by-bank (Global Payments) or manual wire.
+  const [bankMode, setBankMode] = useState<"instant" | "wire">("instant");
+  // Booking whose Global Payments bank payment we're confirming — set when the
+  // customer comes back from their bank (?bank_booking=…) or, on a non-https
+  // origin (local dev), while the bank opens in a new tab.
+  const [bankBookingId, setBankBookingId] = useState<string | null>(null);
+  // The bank tab opened on a non-https (dev) origin — closed once the payment
+  // settles, so the customer isn't left on GP's failed https:// return page.
+  const bankTabRef = useRef<Window | null>(null);
+  useEffect(() => {
+    const id = readBankBookingParam();
+    if (id) setBankBookingId(id);
+  }, []);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<MotCheckoutResponse | null>(null);
@@ -933,6 +962,41 @@ function BookInner({
     }
   };
 
+  // Global Payments Open Banking: create the booking + bank payment session, then
+  // send the customer to their bank. The booking stays Pending Payment until the
+  // backend confirms the payment with Global Payments (webhook / status lookup).
+  const startBankPayment = async () => {
+    if (!quote) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const booking = await createMotBooking({
+        ...buildMotCheckoutPayload("openbank"),
+        bank_return_url: bankReturnUrl(),
+      });
+      if (!booking.bank_redirect_url) throw new Error("Pago bancario no disponible. Utiliza la transferencia bancaria manual.");
+      // Normal path (https site, or local dev with the return bridge): same tab —
+      // the bank's "Return to merchant" brings the customer back to this trip.
+      if (booking.bank_return_reachable !== false) {
+        window.location.assign(booking.bank_redirect_url);
+        return;
+      }
+      // http://localhost without the bridge: GP can't return here, so open the
+      // bank in a new tab and confirm in this one by polling.
+      const tab = window.open(booking.bank_redirect_url, "_blank");
+      if (!tab) {
+        window.location.assign(booking.bank_redirect_url);
+        return;
+      }
+      bankTabRef.current = tab;
+      setBankBookingId(booking.id);
+      setSubmitting(false);
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : "Something went wrong.");
+      setSubmitting(false);
+    }
+  };
+
   const handleMotPaypalCreateOrder = async (): Promise<string> => {
     setSubmitting(true);
     setSubmitError(null);
@@ -972,6 +1036,22 @@ function BookInner({
       setSubmitting(false);
     }
   };
+
+  if (bankBookingId && !result) {
+    // Wizard state is still in memory only in the new-tab (dev) case — then hand
+    // back to the full confirmation screen; after a same-tab return it isn't.
+    const inMemory = !!quote;
+    return (
+      <MotBankPaymentStatus
+        bookingId={bankBookingId}
+        onPaid={inMemory ? (resp) => setResult(resp) : undefined}
+        onSettled={() => {
+          bankTabRef.current?.close();
+          bankTabRef.current = null;
+        }}
+      />
+    );
+  }
 
   if (result) {
     const paidNow = (result.grand_total || 0) - (result.pending_balance || 0);
@@ -3223,8 +3303,78 @@ function BookInner({
               )}
 
               {/* Bank Transfer Container */}
-              {paymentMethod === "bank" && (
+              {paymentMethod === "bank" && (() => {
+                const bankCcy = (quote?.breakdown.currency || trip.currency || "EUR").toUpperCase();
+                const instantAvailable = BANK_INSTANT_CURRENCIES.has(bankCcy);
+                const mode = instantAvailable ? bankMode : "wire";
+                return (
                 <div className="space-y-4">
+                  {/* Instant pay-by-bank (Global Payments Open Banking) vs manual wire */}
+                  <div className="grid sm:grid-cols-2 gap-3" role="radiogroup" aria-label={PAYMENT_COPY.bank}>
+                    {(["instant", "wire"] as const).map((m) => {
+                      const disabled = m === "instant" && !instantAvailable;
+                      const active = mode === m;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          disabled={disabled}
+                          onClick={() => setBankMode(m)}
+                          className={`text-left border-2 border-[var(--ink)] p-4 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
+                            active
+                              ? "bg-[var(--paleblue)]/50 shadow-[3px_3px_0_0_var(--ink)] -translate-x-0.5 -translate-y-0.5"
+                              : "bg-white hover:bg-[var(--paleblue)]/25"
+                          }`}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-2 font-bold uppercase text-sm tracking-wider">
+                              {m === "instant" ? <Landmark className="w-4 h-4 text-[var(--coral)]" aria-hidden /> : <Building2 className="w-4 h-4 text-[var(--coral)]" aria-hidden />}
+                              {m === "instant" ? PAYMENT_COPY.bankInstant : PAYMENT_COPY.bankWire}
+                            </span>
+                            {m === "instant" && (
+                              <span className="text-[10px] bg-white border border-[var(--ink)]/20 px-2 py-0.5 font-bold uppercase tracking-wider">
+                                {PAYMENT_COPY.bankInstantTag}
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {!instantAvailable && (
+                    <p className="text-xs text-[var(--ink)]/70">{PAYMENT_COPY.bankInstantUnavailable(bankCcy)}</p>
+                  )}
+
+                  {mode === "instant" && (
+                    <div className="p-6 bg-white border-2 border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)] space-y-4">
+                      <div className="flex items-center gap-2 text-base font-bold uppercase tracking-wider text-[var(--ink)] border-b border-[var(--ink)]/10 pb-3">
+                        <ShieldCheck className="w-5 h-5 text-[var(--coral)] shrink-0" aria-hidden />
+                        <span>{PAYMENT_COPY.bankInstant}</span>
+                      </div>
+                      <p className="text-sm text-[var(--ink)]/80">{PAYMENT_COPY.bankInstantDescription}</p>
+                      <p className="text-xs text-[var(--ink)]/65 flex gap-2">
+                        <Clock className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
+                        <span>{PAYMENT_COPY.bankInstantPending}</span>
+                      </p>
+                      <button
+                        type="button"
+                        disabled={submitting || !quote}
+                        onClick={startBankPayment}
+                        className="w-full sm:w-auto bg-[var(--coral)] text-white border-2 border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)] px-8 py-4 text-base uppercase font-bold tracking-[0.16em] disabled:opacity-50 hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[2px_2px_0_0_var(--ink)] transition-all cursor-pointer"
+                      >
+                        {submitting
+                          ? PAYMENT_COPY.redirectingToBank
+                          : quote
+                            ? PAYMENT_COPY.continueToBank(money(quote.breakdown.due_now, quote.breakdown.currency))
+                            : "…"}
+                      </button>
+                    </div>
+                  )}
+
+                  {mode === "wire" && (<>
                   <div className="p-4 bg-[var(--paper)]/60 border-2 border-[var(--ink)]/20 text-sm text-[var(--ink)]/80">
                     {paymentPlan === "full"
                       ? PAYMENT_COPY.bankFullDescription
@@ -3296,8 +3446,10 @@ function BookInner({
                         ? PAYMENT_COPY.reserveDue(money(quote.breakdown.due_now, quote.breakdown.currency))
                         : "…"}
                   </button>
+                  </>)}
                 </div>
-              )}
+                );
+              })()}
             </div>
           )}
 
