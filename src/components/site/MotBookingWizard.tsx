@@ -539,7 +539,7 @@ function BookInner({
 
   // "card" pays by credit/debit card without a PayPal account, via PayPal's card
   // funding source — still processed entirely through PayPal, not Stripe.
-  const [paymentMethod, setPaymentMethod] = useState<"paypal" | "card" | "bank">("card");
+  const [paymentMethod, setPaymentMethod] = useState<"paypal" | "bank">("paypal");
   // Inside "Bank Transfer": instant pay-by-bank (Global Payments) or manual wire.
   const [bankMode, setBankMode] = useState<"instant" | "wire">("instant");
   // Booking whose Global Payments bank payment we're confirming — set when the
@@ -3241,7 +3241,7 @@ function BookInner({
             <div className="space-y-6">
               {/* Payment Method Selector */}
               <div className="flex flex-wrap gap-3">
-                {(["card", "paypal", "bank"] as const).map((m) => (
+                {(["paypal", "bank"] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -3252,7 +3252,7 @@ function BookInner({
                         : "bg-white text-[var(--ink)] hover:bg-[var(--paleblue)]/40 shadow-[1px_1px_0_0_var(--ink)]"
                     }`}
                   >
-                    {m === "card" ? PAYMENT_COPY.card : m === "paypal" ? PAYMENT_COPY.paypal : PAYMENT_COPY.bank}
+                    {m === "paypal" ? PAYMENT_COPY.paypal : PAYMENT_COPY.bank}
                   </button>
                 ))}
               </div>
@@ -3264,24 +3264,22 @@ function BookInner({
                 </div>
               )}
 
-              {/* Card or PayPal Container */}
-              {(paymentMethod === "card" || paymentMethod === "paypal") && (
+              {/* PayPal Container */}
+              {paymentMethod === "paypal" && (
                 <div className="border-2 border-[var(--ink)] bg-white p-6 shadow-[4px_4px_0_0_var(--ink)] space-y-4">
                   <div className="flex items-center gap-2 text-base font-bold uppercase tracking-wider text-[var(--ink)] border-b border-[var(--ink)]/10 pb-3">
                     <CreditCard className="w-5 h-5 text-[var(--coral)] shrink-0" aria-hidden />
-                    <span>{paymentMethod === "card" ? PAYMENT_COPY.card : PAYMENT_COPY.paypal}</span>
+                    <span>{PAYMENT_COPY.paypal}</span>
                   </div>
 
                   <p className="text-sm text-[var(--ink)]/80">
-                    {paymentMethod === "card"
-                      ? PAYMENT_COPY.cardDescription
-                      : PAYMENT_COPY.paypalDescription}
+                    {PAYMENT_COPY.paypalDescription}
                   </p>
 
                   <div className="pt-2">
                     {mounted ? (
                       <PayPalButtons
-                        fundingSource={paymentMethod === "card" ? FUNDING.CARD : FUNDING.PAYPAL}
+                        fundingSource={FUNDING.PAYPAL}
                         style={{ layout: "horizontal", height: 48 }}
                         disabled={submitting || !quote}
                         forceReRender={[quote?.breakdown.due_now, paymentMethod, trip?.currency]}
@@ -3306,49 +3304,12 @@ function BookInner({
               {paymentMethod === "bank" && (() => {
                 const bankCcy = (quote?.breakdown.currency || trip.currency || "EUR").toUpperCase();
                 const instantAvailable = BANK_INSTANT_CURRENCIES.has(bankCcy);
-                const mode = instantAvailable ? bankMode : "wire";
                 return (
-                <div className="space-y-4">
-                  {/* Instant pay-by-bank (Global Payments Open Banking) vs manual wire */}
-                  <div className="grid sm:grid-cols-2 gap-3" role="radiogroup" aria-label={PAYMENT_COPY.bank}>
-                    {(["instant", "wire"] as const).map((m) => {
-                      const disabled = m === "instant" && !instantAvailable;
-                      const active = mode === m;
-                      return (
-                        <button
-                          key={m}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          disabled={disabled}
-                          onClick={() => setBankMode(m)}
-                          className={`text-left border-2 border-[var(--ink)] p-4 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
-                            active
-                              ? "bg-[var(--paleblue)]/50 shadow-[3px_3px_0_0_var(--ink)] -translate-x-0.5 -translate-y-0.5"
-                              : "bg-white hover:bg-[var(--paleblue)]/25"
-                          }`}
-                        >
-                          <span className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-2 font-bold uppercase text-sm tracking-wider">
-                              {m === "instant" ? <Landmark className="w-4 h-4 text-[var(--coral)]" aria-hidden /> : <Building2 className="w-4 h-4 text-[var(--coral)]" aria-hidden />}
-                              {m === "instant" ? PAYMENT_COPY.bankInstant : PAYMENT_COPY.bankWire}
-                            </span>
-                            {m === "instant" && (
-                              <span className="text-[10px] bg-white border border-[var(--ink)]/20 px-2 py-0.5 font-bold uppercase tracking-wider">
-                                {PAYMENT_COPY.bankInstantTag}
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <div className="space-y-4">
+                    {!instantAvailable && (
+                      <p className="text-xs text-[var(--ink)]/70">{PAYMENT_COPY.bankInstantUnavailable(bankCcy)}</p>
+                    )}
 
-                  {!instantAvailable && (
-                    <p className="text-xs text-[var(--ink)]/70">{PAYMENT_COPY.bankInstantUnavailable(bankCcy)}</p>
-                  )}
-
-                  {mode === "instant" && (
                     <div className="p-6 bg-white border-2 border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)] space-y-4">
                       <div className="flex items-center gap-2 text-base font-bold uppercase tracking-wider text-[var(--ink)] border-b border-[var(--ink)]/10 pb-3">
                         <ShieldCheck className="w-5 h-5 text-[var(--coral)] shrink-0" aria-hidden />
@@ -3361,7 +3322,7 @@ function BookInner({
                       </p>
                       <button
                         type="button"
-                        disabled={submitting || !quote}
+                        disabled={submitting || !quote || !instantAvailable}
                         onClick={startBankPayment}
                         className="w-full sm:w-auto bg-[var(--coral)] text-white border-2 border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)] px-8 py-4 text-base uppercase font-bold tracking-[0.16em] disabled:opacity-50 hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[2px_2px_0_0_var(--ink)] transition-all cursor-pointer"
                       >
@@ -3372,82 +3333,7 @@ function BookInner({
                             : "…"}
                       </button>
                     </div>
-                  )}
-
-                  {mode === "wire" && (<>
-                  <div className="p-4 bg-[var(--paper)]/60 border-2 border-[var(--ink)]/20 text-sm text-[var(--ink)]/80">
-                    {paymentPlan === "full"
-                      ? PAYMENT_COPY.bankFullDescription
-                      : PAYMENT_COPY.bankDepositDescription}
                   </div>
-
-                  {/* Bank Account Details Box */}
-                  <div className="p-6 bg-white border-2 border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)] space-y-4 font-mono">
-                    <div className="font-bold uppercase tracking-wider text-[var(--coral)] border-b-2 border-[var(--ink)]/10 pb-3 flex flex-wrap items-center justify-between gap-2">
-                      <span>{PAYMENT_COPY.bankDetailsTitle}</span>
-                      <span className="text-[10px] bg-[var(--paleblue)] text-[var(--ink)] px-2.5 py-1 border border-[var(--ink)]/20 font-bold uppercase tracking-wider">
-                        {PAYMENT_COPY.officialAccount}
-                      </span>
-                    </div>
-
-                    <div className="grid sm:grid-cols-2 gap-4 text-xs md:text-sm">
-                      <div className="p-3 bg-[var(--paper)]/40 border border-[var(--ink)]/15">
-                        <span className="text-[10px] text-[var(--ink)]/60 uppercase font-bold tracking-wider block mb-1">
-                          {PAYMENT_COPY.accountHolder}
-                        </span>
-                        <span className="font-bold text-sm text-[var(--ink)]">
-                          {bankSettings?.account_holder || bankSettings?.bankAccountHolder || "Artchitectours SL"}
-                        </span>
-                      </div>
-
-                      <div className="p-3 bg-[var(--paper)]/40 border border-[var(--ink)]/15">
-                        <span className="text-[10px] text-[var(--ink)]/60 uppercase font-bold tracking-wider block mb-1">
-                          {PAYMENT_COPY.bankName}
-                        </span>
-                        <span className="font-bold text-sm text-[var(--ink)]">
-                          {bankSettings?.bank_name || bankSettings?.bankName || "CaixaBank"}
-                        </span>
-                      </div>
-
-                      <div className="p-3 bg-[var(--paper)]/40 border border-[var(--ink)]/15 sm:col-span-2">
-                        <span className="text-[10px] text-[var(--ink)]/60 uppercase font-bold tracking-wider block mb-1">
-                          {PAYMENT_COPY.iban}
-                        </span>
-                        <span className="font-bold text-sm md:text-base text-[var(--ink)] tracking-wider break-all">
-                          {bankSettings?.iban || bankSettings?.bankIban || "ES89 2100 0000 0000 0000 0000"}
-                        </span>
-                      </div>
-
-                      <div className="p-3 bg-[var(--paper)]/40 border border-[var(--ink)]/15">
-                        <span className="text-[10px] text-[var(--ink)]/60 uppercase font-bold tracking-wider block mb-1">
-                          {PAYMENT_COPY.bicSwift}
-                        </span>
-                        <span className="font-bold text-sm text-[var(--ink)] tracking-wider">
-                          {bankSettings?.swift_bic || bankSettings?.bankSwift || "ESBBESMMXXX"}
-                        </span>
-                      </div>
-                    </div>
-
-                    <p className="text-xs text-[var(--ink)]/75 pt-3 border-t border-[var(--ink)]/10 leading-relaxed font-medium">
-                      {PAYMENT_COPY.bankNote}
-                    </p>
-                  </div>
-
-                  {/* Bank Submit Button */}
-                  <button
-                    type="button"
-                    disabled={submitting || !quote}
-                    onClick={submit}
-                    className="w-full sm:w-auto bg-[var(--coral)] text-white border-2 border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)] px-8 py-4 text-base uppercase font-bold tracking-[0.16em] disabled:opacity-50 hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[2px_2px_0_0_var(--ink)] transition-all cursor-pointer"
-                  >
-                    {submitting
-                      ? PAYMENT_COPY.processPayment
-                      : quote
-                        ? PAYMENT_COPY.reserveDue(money(quote.breakdown.due_now, quote.breakdown.currency))
-                        : "…"}
-                  </button>
-                  </>)}
-                </div>
                 );
               })()}
             </div>

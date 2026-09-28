@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import type { Trip, HotelItem } from "@/components/site/TripCard";
-import { sanitizeAndFormatParagraphs, cleanRawMarkup } from "@/lib/sanitizeProgramText";
+import { sanitizeAndFormatParagraphs, cleanRawMarkup, cleanPriceZeros } from "@/lib/sanitizeProgramText";
 
 type TabKey = "program" | "highlights" | "hotels" | "price" | "addons";
 
@@ -259,7 +259,48 @@ function AddOnsPanel({
   detailed?: DetailedItem[];
   onHover?: (images: string[] | undefined) => void;
 }) {
-  const cleanAddonText = (text: string) => text.replace(/;+\s*$/, "");
+function cleanAddonText(text: string): string {
+  const cleaned = cleanPriceZeros(cleanRawMarkup(text));
+  if (!cleaned) return "";
+
+  const colonPos = cleaned.indexOf(":");
+  if (colonPos !== -1) {
+    const beforeColon = cleaned.substring(0, colonPos).trim();
+    const afterColon = cleaned.substring(colonPos + 1).trim();
+
+    const wordsBefore = beforeColon.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const wordsAfter = afterColon.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+    if (wordsBefore && wordsAfter && (wordsBefore.includes(wordsAfter) || wordsAfter.includes(wordsBefore) || wordsBefore === wordsAfter)) {
+      return cleanPriceZeros(beforeColon);
+    }
+
+    const cleanedAfter = afterColon.replace(/^(?:optional|opcional|optionnel)[:\s-]*/gi, "").trim();
+    const normCleanedAfter = cleanedAfter.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (wordsBefore && normCleanedAfter && (wordsBefore.includes(normCleanedAfter) || normCleanedAfter.includes(wordsBefore))) {
+      return cleanPriceZeros(beforeColon);
+    }
+  }
+
+  const colonMatch = cleaned.match(/^(.*?):\s*(€?\s*\d+(?:\.\d+)?)\s*$/i);
+  if (colonMatch) {
+    const mainPart = colonMatch[1].trim();
+    const suffixPriceStr = colonMatch[2].trim();
+    const suffixNum = suffixPriceStr.replace(/\D/g, "");
+    if (suffixNum) {
+      const euroMatch = mainPart.match(/€\s*(\d+(?:\.\d+)?)/i);
+      const mainNum = euroMatch ? euroMatch[1].replace(/\D/g, "") : "";
+      if (
+        (mainNum && (mainNum.startsWith(suffixNum) || suffixNum.startsWith(mainNum))) ||
+        mainPart.includes(suffixPriceStr) ||
+        (mainNum && mainNum === suffixNum)
+      ) {
+        return cleanPriceZeros(mainPart);
+      }
+    }
+  }
+  return cleanPriceZeros(cleaned.replace(/;+\s*$/, ""));
+}
 
   if (detailed && detailed.length > 0) {
     return (
