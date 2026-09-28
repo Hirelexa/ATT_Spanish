@@ -495,47 +495,6 @@ function ContactPage() {
         </div>
       </section>
 
-      <section id="worldwide" className="grid grid-cols-1 lg:grid-cols-[1fr_1.2fr] border-b border-[var(--ink)]">
-        <div className="relative aspect-[4/3] lg:aspect-auto overflow-hidden border-b lg:border-b-0 lg:border-r border-[var(--ink)] group">
-          <img
-            src={worldwideImage}
-            alt="Artchitectours Brasil"
-            loading="lazy"
-            width={800}
-            height={600}
-            className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-          />
-          <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/70 via-black/5 to-transparent" />
-          <span className="absolute bottom-4 left-4 text-[var(--paper)] text-xs md:text-sm tracking-[0.14em] uppercase font-bold">
-            {worldwideCaption}
-          </span>
-        </div>
-        <div className="p-6 md:p-10">
-          <div className="text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]/80 mb-3">Mundo</div>
-          <h2 className="text-2xl md:text-4xl font-bold uppercase leading-[0.95] mb-2">{worldwideHeading}</h2>
-          <p className="text-[11px] tracking-[0.12em] uppercase text-[var(--ink)]/50 mb-6">
-            Sitios web dedicados y localizados de Artchitectours — cada uno se abre en una nueva pestaña
-          </p>
-          <div className="grid gap-0 divide-y divide-[var(--ink)] border-t border-[var(--ink)]">
-            {worldwideLinks.map((r) => (
-              <a
-                key={r.label}
-                href={r.href}
-                target="_blank"
-                rel="noreferrer"
-                title={`Abre el sitio web de Artchitectours ${r.label}`}
-                className="group flex items-center justify-between py-3.5 text-sm md:text-base uppercase tracking-[0.12em] font-bold hover:text-[var(--coral)] transition-colors"
-              >
-                <span className="flex items-center gap-2.5">
-                  <span aria-hidden className="text-lg leading-none">{siteFlag(r.label)}</span>
-                  <span>{r.label}</span>
-                </span>
-                <span aria-hidden className="text-[var(--ink)]/40 group-hover:text-[var(--coral)] transition-transform duration-300 ease-out group-hover:translate-x-1">↗</span>
-              </a>
-            ))}
-          </div>
-        </div>
-      </section>
 
       <section id="passport" className="border-b border-[var(--ink)]">
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.2fr]">

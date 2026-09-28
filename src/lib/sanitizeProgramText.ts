@@ -27,8 +27,14 @@ export function cleanRawMarkup(text: string): string {
   cleaned = cleaned.replace(/<img\b[^>]*\/?>/gi, " ");
 
   // 5. Remove leftover HTML attributes or broken image tag fragments,
-  // e.g. alt="" width="1024" height="683" />, loading="lazy" decoding="async" />, class="...", etc.
-  cleaned = cleaned.replace(/(?:alt|src|srcset|sizes|width|height|class|style|loading|decoding|data-[\w-]+)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)\s*(?:\/?>)?/gi, " ");
+  // e.g. alt="" width="1024" height="683" />, ancho="478" alto="292" />, loading="lazy" decoding="async" />, class="...", etc.
+  // Matched generically (any bare `word="value"`), not by an English-only
+  // attribute-name list: the CMS backend translates raw description text
+  // so "width"/"height" become "ancho"/"alto" (Spanish) or "largeur"/"hauteur" (French).
+  cleaned = cleaned.replace(
+    /\b[a-zà-ÿ][\wà-ÿ-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)\s*(?:\/?>)?/gi,
+    " ",
+  );
 
   // 6. Convert HTML line breaks / paragraph breaks to newlines before stripping remaining tags
   cleaned = cleaned.replace(/<br\s*\/?>/gi, "\n");
@@ -66,6 +72,18 @@ export function cleanRawMarkup(text: string): string {
   cleaned = cleaned.replace(/[ \t]+/g, " ");
 
   return cleaned.trim();
+}
+
+/**
+ * Cleans trailing zero decimal artifacts from price strings (e.g. "150,0€" -> "150 €", "650,00 €" -> "650 €").
+ */
+export function cleanPriceZeros(text: string): string {
+  if (!text) return "";
+  let cleaned = String(text);
+  cleaned = cleaned.replace(/(\d+)[.,]0{1,2}\s*(€|EUR|\$)/gi, "$1 $2");
+  cleaned = cleaned.replace(/(€|EUR|\$)\s*(\d+)[.,]0{1,2}\b/gi, "$1 $2");
+  cleaned = cleaned.replace(/\b(\d+)[.,]0{1,2}\b/g, "$1");
+  return cleaned;
 }
 
 /**

@@ -215,47 +215,41 @@ const JAPAN_DETAIL = {
   participants: "16 max",
   highlightsTag: "Tadao Ando · SANAA · Toyo Ito · Kengo Kuma · Kenzo Tange · Le Corbusier",
   program: JAPAN_PROGRAM,
-  highlights: [
-    "Comprehensive Omotesando and Ginza contemporary architecture walks",
-    "Le Corbusier's National Museum of Western Art and Kenzo Tange's St. Mary's Cathedral",
-    "Two days on Naoshima & Teshima Art Islands with Chichu Art Museum & Teshima Art Museum",
-    "Curated study of traditional Kyoto Zen rock gardens, timber Machiya and historic temples",
-    "Farewell multi-course Kaiseki dinner in Osaka",
-  ],
+  highlights: [],
   hotels: [
-    "Tokyo · 4 nights · Hotel Groove Shinjuku (4★) or similar",
-    "Kyoto · 3 nights · The Thousand Kyoto (4★) or similar",
-    "Naoshima · 2 nights · Benesse House / Uno Port Hotel (4★) or similar",
-    "Osaka · 2 nights · Cross Hotel Osaka (4★) or similar",
+    "Tokio · 4 noches · Hotel Groove Shinjuku (4★) o similar",
+    "Kioto · 3 noches · The Thousand Kyoto (4★) o similar",
+    "Naoshima · 2 noches · Benesse House / Uno Port Hotel (4★) o similar",
+    "Osaka · 2 noches · Cross Hotel Osaka (4★) o similar",
   ],
   bookingConditions: [
-    "Booking deposit: € 600 plus optional add-ons, non-binding",
-    "First payment 90 days before departure: € 1.990",
-    "Balance payment 45 days before departure: € 1.990",
+    "Depósito de reserva: € 600 más complementos opcionales, no vinculante",
+    "Primer pago 90 días antes de la salida: € 1.990",
+    "Pago del saldo 45 días antes de la salida: € 1.990",
   ],
   cancellation: [
-    "More than 90 days before departure: no charge",
-    "Between 90 and 60 days before departure: 30% of the price",
-    "Between 59 and 30 days before departure: 60% of the price",
-    "Less than 30 days before departure: 100% of the price",
+    "Más de 90 días antes de la salida: sin cargos",
+    "Entre 90 y 60 días antes de la salida: 30% del precio",
+    "Entre 59 y 30 días antes de la salida: 60% del precio",
+    "Menos de 30 días antes de la salida: 100% del precio",
   ],
   included: [
-    "11 nights 4-star hotel accommodations with daily Japanese/Western breakfast",
-    "Architect tour guide accompanying all daily visits and studio tours",
-    "7-day Japan Rail Pass for high-speed Shinkansen and regional express trains",
-    "Ferry tickets and island transfers to Naoshima and Teshima",
-    "All entrance admissions to museums, temples and contemporary art complexes",
-    "Welcome dinner in Tokyo and farewell dinner in Osaka",
+    "11 noches de alojamiento en hotel de 4 estrellas con desayuno japonés/occidental diario",
+    "Guía arquitecto acompañante en todas las visitas diarias y recorridos de estudios",
+    "Pase Japan Rail de 7 días para trenes de alta velocidad Shinkansen y expresos regionales",
+    "Billetes de ferry y traslados a las islas de Naoshima y Teshima",
+    "Todas las entradas a museos, templos y complejos de arte contemporáneo",
+    "Cena de bienvenida en Tokio y cena de despedida en Osaka",
   ],
   notIncluded: [
-    "International flights to Tokyo and from Osaka",
-    "Personal expenses, non-listed meals and drinks",
-    "Travel, medical and cancellation insurance",
+    "Vuelos internacionales a Tokio y desde Osaka",
+    "Gastos personales, comidas y bebidas no enumeradas",
+    "Seguro de viaje, médico y de cancelación",
   ],
   addons: [
-    "Single-room supplement · € 890",
-    "Comprehensive travel & luggage insurance · € 140",
-    "High-speed pocket Wi-Fi rental · € 65",
+    "Suplemento habitación individual · € 890",
+    "Seguro integral de viaje y equipaje · € 140",
+    "Alquiler Wi-Fi de bolsillo de alta velocidad · € 65",
   ],
 };
 
@@ -489,21 +483,8 @@ const FINLAND_DETAIL = {
   participants: "16 max",
   highlightsTag: "Alvar Aalto · ALA Architects · Steven Holl · JKMM · Eliel Saarinen",
   program: FINLAND_PROGRAM,
-  highlights: [
-    "Exclusive private access to Aalto House and Studio Aalto in Munkkiniemi",
-    "Full-day guided exploration of the Paimio Sanatorium healthcare complex",
-    "In-depth visits to Säynätsalo Town Hall and Muuratsalo Experimental House",
-    "Tour of Helsinki Central Library Oodi and subterranean Amos Rex Museum",
-    "Architectural sauna experience at Löyly on Helsinki's waterfront",
-  ],
-  // No real named hotel exists in this trip's WordPress source either — only
-  // generic "3* hotel" mentions, no specific property named anywhere in the page.
+  highlights: [],
   hotels: [],
-  // Booking conditions, cancellation and "not included" are all genuinely absent
-  // from this trip's WordPress source (verified directly against wp_posts.5213 —
-  // no such sections exist in the page content) — left empty rather than showing
-  // invented terms. `included` is not used as a fallback either since the real
-  // API already returns it for this trip; left here only for other slug matches.
   bookingConditions: [],
   cancellation: [],
   included: [
@@ -573,28 +554,28 @@ const BRAZIL_DETAIL = {
   highlightsTag: "Oscar Niemeyer · Lina Bo Bardi · Burle Marx · Paulo Mendes da Rocha · Lucio Costa",
   program: BRAZIL_PROGRAM,
   highlights: [
-    "Full access to Brasília's National Congress, Cathedral and Itamaraty Palace",
-    "Private tour of Lina Bo Bardi's MASP and SESC Pompeia in São Paulo",
-    "Oscar Niemeyer's MAC Niterói and Le Corbusier-Costa Gustavo Capanema Palace",
-    "Private guided walk through Sítio Roberto Burle Marx in Rio",
-    "Lina Bo Bardi's Glass House (Casa de Vidro) in Morumbi",
+    "Acceso completo al Congreso Nacional, Catedral y Palacio de Itamaraty en Brasilia",
+    "Visita privada al MASP y SESC Pompeia de Lina Bo Bardi en São Paulo",
+    "MAC Niterói de Oscar Niemeyer y Palacio Gustavo Capanema de Le Corbusier-Costa",
+    "Paseo guiado privado por el Sítio Roberto Burle Marx en Río",
+    "Casa de Vidro de Lina Bo Bardi en Morumbi",
   ],
   hotels: [
-    "Rio de Janeiro · 3 nights · Windsor Leme Hotel (4★) or similar",
-    "Brasília · 2 nights · B Hotel Brasília (5★) or similar",
-    "São Paulo · 3 nights · Hotel Fasano / Tivoli Mofarrej (5★) or similar",
+    "Río de Janeiro · 3 noches · Windsor Leme Hotel (4★) o similar",
+    "Brasilia · 2 noches · B Hotel Brasília (5★) o similar",
+    "São Paulo · 3 noches · Hotel Fasano / Tivoli Mofarrej (5★) o similar",
   ],
-  bookingConditions: ["Booking deposit: € 700", "Balance 60 days before departure"],
-  cancellation: ["Custom NYE package cancellation conditions apply."],
+  bookingConditions: ["Depósito de reserva: € 700", "Saldo 60 días antes de la salida"],
+  cancellation: ["Se aplican condiciones especiales de cancelación para el paquete de Fin de Año."],
   included: [
-    "8 nights luxury hotel accommodations with breakfast",
-    "Domestic flights Rio–Brasília and Brasília–São Paulo",
-    "Architectural tour leader and local expert guides throughout",
-    "All museum admissions and private building access permits",
-    "Special New Year's Eve celebratory dinner",
+    "8 noches de alojamiento en hotel de lujo con desayuno",
+    "Vuelos nacionales Río–Brasilia y Brasilia–São Paulo",
+    "Guía arquitecto y guías locales expertos durante todo el recorrido",
+    "Todas las entradas a museos y permisos de acceso privado a edificios",
+    "Cena especial de celebración de Nochevieja",
   ],
-  notIncluded: ["International flights to Rio / from São Paulo", "Visa fees for Brazil if applicable"],
-  addons: ["Single supplement · € 950", "Comprehensive medical insurance · € 180"],
+  notIncluded: ["Vuelos internacionales a Río / desde São Paulo", "Tasas de visado para Brasil si corresponde"],
+  addons: ["Suplemento individual · € 950", "Seguro médico integral · € 180"],
 };
 
 // 8. CHICAGO ARCHITECTURE (8 Days)
@@ -647,14 +628,8 @@ const CHICAGO_DETAIL = {
   participants: "20 max",
   highlightsTag: "Mies van der Rohe · Frank Lloyd Wright · Louis Sullivan · SOM · Studio Gang",
   program: CHICAGO_PROGRAM,
-  highlights: [
-    "Official Chicago Architecture Center open-air river cruise",
-    "Private guided access to Frank Lloyd Wright's Robie House and Oak Park Studio",
-    "In-depth tour of Mies van der Rohe's S.R. Crown Hall at IIT",
-    "Comprehensive Chicago Loop tour featuring Louis Sullivan and Burnham & Root icons",
-    "Private architecture firm studio visit and farewell dinner",
-  ],
-  hotels: ["Chicago · 7 nights · The Palmer House Hilton / 21c Museum Hotel (4★) or similar"],
+  highlights: [],
+  hotels: [],
   bookingConditions: ["Booking deposit: € 500", "Balance 45 days prior to departure"],
   cancellation: ["Standard cancellation policy applies."],
   included: [
@@ -665,7 +640,18 @@ const CHICAGO_DETAIL = {
     "Welcome reception and farewell group dinner",
   ],
   notIncluded: ["International or domestic flights to Chicago", "Non-listed meals and drinks"],
-  addons: ["Single supplement · € 650", "Travel & baggage insurance · € 120"],
+  addons: [
+    "Suplemento habitación individual · € 650",
+    "Seguro de viaje y equipaje · € 120",
+    "Cena en Andy's Jazz Club (OPCIONAL)",
+    "Traslado al aeropuerto de Pittsburgh",
+  ],
+  addonsDetailed: [
+    { id: "addon-single-room", name: "Suplemento habitación individual", price: 650, currency: "EUR", description: "Suplemento opcional para habitación individual" },
+    { id: "addon-insurance", name: "Seguro de viaje y equipaje", price: 120, currency: "EUR", description: "Cobertura de viaje y equipaje opcional" },
+    { id: "addon-jazz-dinner", name: "Cena en Andy's Jazz Club", price: 0, currency: "EUR", description: "Cena opcional en grupo" },
+    { id: "addon-transfer", name: "Traslado al aeropuerto de Pittsburgh", price: 0, currency: "EUR", description: "Traslado opcional al aeropuerto" },
+  ],
 };
 
 // 9. MOROCCO: CASABLANCA & RABAT (5 Days)
@@ -703,17 +689,8 @@ const MOROCCO_DETAIL = {
   participants: "16 max",
   highlightsTag: "Zaha Hadid · Michel Écochard · Jean-François Zevaco · Hassan II · Art Deco",
   program: MOROCCO_PROGRAM,
-  highlights: [
-    "Casablanca's 1930s Art Deco and 1950s Brutalist architectural tour",
-    "Private guided visit inside the Hassan II Mosque",
-    "Zaha Hadid's Grand Théâtre de Rabat on the Bouregreg River",
-    "Al Boraq high-speed train journey between Casablanca and Rabat",
-    "Farewell Moroccan dinner in an authentic historic riad",
-  ],
-  hotels: [
-    "Casablanca · 2 nights · Kenzi Tower Hotel (5★) or similar",
-    "Rabat · 2 nights · Story Rabat Boutique Hotel (5★) or similar",
-  ],
+  highlights: [],
+  hotels: [],
   bookingConditions: ["Booking deposit: € 350", "Balance 45 days prior to departure"],
   cancellation: ["Standard European package cancellation rules."],
   included: [
@@ -723,7 +700,16 @@ const MOROCCO_DETAIL = {
     "All entrance admissions and monuments listed in the programme",
   ],
   notIncluded: ["International flights to Casablanca", "Personal expenses"],
-  addons: ["Single supplement · € 290"],
+  addons: [
+    "Suplemento habitación individual · € 495",
+    "Seguro · € 150",
+    "eSim · € 65",
+  ],
+  addonsDetailed: [
+    { id: "addon-single-room", name: "Suplemento habitación individual", price: 495, currency: "EUR", description: "Disponible hasta el 5 de nov. de 2026" },
+    { id: "addon-insurance", name: "Seguro", price: 150, currency: "EUR", description: "Seguro de cancelación, médico y de equipaje" },
+    { id: "addon-esim", name: "eSim", price: 65, currency: "EUR", description: "Datos de internet e-SIM" },
+  ],
 };
 
 // 10. SEATTLE & VANCOUVER (9 Days)
@@ -1306,17 +1292,13 @@ const ARGENTINA_DETAIL = {
   highlightsTag: "Le Corbusier · Clorindo Testa · Eladio Dieste · Rafael Viñoly · Carlos Ott",
   program: ARGENTINA_PROGRAM,
   highlights: [
-    "Visita privada a la Casa Curutchet de Le Corbusier en La Plata (UNESCO)",
-    "Banco de Londres y Biblioteca Nacional de Clorindo Testa en Buenos Aires",
-    "Iglesia de Cristo Obrero de Eladio Dieste en Atlántida y bóvedas gaussianas",
-    "Cruce en ferry rápido por el Río de la Plata hacia Colonia del Sacramento y Montevideo",
-    "MACA (Museo de Arte Contemporáneo Atchugarry) de Carlos Ott en Manantiales",
+    "Facultad de Arquitectura, Diseño y Urbanismo, Montevideo",
+    "Iglesia de Cristo Obrero – Eladio Dieste",
+    "Casa Curutchet – Le Corbusier",
+    "Casa-Taller para Artistas – Antonio Bonet",
+    "Casa sobre el Arroyo – Amancio Williams y Delfina Gálvez Bunge",
   ],
-  hotels: [
-    "Buenos Aires · 4 noches · Mio Buenos Aires / Hotel CasaSur Recoleta (4★) o similar",
-    "Montevideo · 4 noches · Hyatt Centric Montevideo (5★) o similar",
-    "Punta del Este · 3 noches · The Grand Hotel Punta del Este (5★) o similar",
-  ],
+  hotels: [],
   bookingConditions: ["Depósito de reserva: € 550", "Saldo 60 días antes de la salida"],
   cancellation: ["Se aplican condiciones de cancelación estándar para paquetes en Sudamérica."],
   included: [
@@ -1327,7 +1309,16 @@ const ARGENTINA_DETAIL = {
     "Cena de despedida con asado argentino y noche de tango",
   ],
   notIncluded: ["Vuelos internacionales a Buenos Aires", "Gastos personales"],
-  addons: ["Suplemento individual · € 780", "Seguro médico y de viaje · € 140"],
+  addons: [
+    "Suplemento habitación individual · € 495",
+    "Seguro · € 150",
+    "eSim · € 65",
+  ],
+  addonsDetailed: [
+    { id: "addon-single-room", name: "Suplemento habitación individual", price: 495, currency: "EUR", description: "Disponible hasta el 5 de nov. de 2026" },
+    { id: "addon-insurance", name: "Seguro", price: 150, currency: "EUR", description: "Seguro de cancelación, médico y de equipaje" },
+    { id: "addon-esim", name: "eSim", price: 65, currency: "EUR", description: "Datos de internet e-SIM" },
+  ],
 };
 
 // Real scheduled open travel packages — source: artchitectourstravel.com
@@ -1367,14 +1358,25 @@ export const TRIPS: Trip[] = [
     destination: "Brasil · Inhotim",
     country: "Brasil",
     image: brasilia,
-    month: "Enero",
-    dates: "21 — 30 de enero de 2027",
-    price: "€ 3.950",
-    status: "Open",
+    month: "Fechas a petición",
+    dates: "Fechas a petición",
+    price: "A petición",
+    status: "Fechas a petición",
     duration: "9 días",
-    departures: [
-      { tourId: "brz-01", date: "2027-01-21T00:00:00Z", returnDate: "2027-01-30T00:00:00Z", availableSlots: 18 },
-    ],
+    departures: [],
+    ...BRAZIL_DETAIL,
+  },
+  {
+    slug: "brazilian-architecture-niemeyer",
+    destination: "Arquitectura Brasileña · Niemeyer",
+    country: "Brasil",
+    image: brasilia,
+    month: "Fechas a petición",
+    dates: "Fechas a petición",
+    price: "A petición",
+    status: "Fechas a petición",
+    duration: "9 días",
+    departures: [],
     ...BRAZIL_DETAIL,
   },
   {

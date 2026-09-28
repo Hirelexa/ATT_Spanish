@@ -170,14 +170,14 @@ html {
   to   { transform: translateX(-50%); }
 }
 @utility marquee-track {
-  animation: marquee 40s linear infinite;
+  animation: marquee 60s linear infinite;
   white-space: nowrap;
   display: inline-flex;
   gap: 3rem;
   will-change: transform;
 }
 @utility marquee-fast {
-  animation: marquee 20s linear infinite;
+  animation: marquee 50s linear infinite;
   white-space: nowrap;
   display: inline-flex;
   gap: 3rem;
