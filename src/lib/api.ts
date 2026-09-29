@@ -142,6 +142,8 @@ export type Destination = {
   image: string;
   description: string;
   sourceUrl?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 type DestinationListResponse = {
@@ -664,9 +666,12 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
     : dates;
 
   const finalDepartures = isNiemeyerOrBrazil ? [] : departures;
+  // Catalog trips stay offered on request even after a past edition, so they're never "Completed".
+  const isCatalog = CATALOG_TRIP_SLUGS.has(item.slug);
 
   return {
     slug: item.slug,
+    mapCategoryOverride: isCatalog ? "catalog" : undefined,
     destination: item.title || staticMatch?.destination || defaultDestination,
     country: resolvedCountry,
     continent: resolvedContinent,
@@ -676,7 +681,11 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
     departureDate: isNiemeyerOrBrazil ? undefined : departureDate,
     returnDate: isNiemeyerOrBrazil ? undefined : returnDate,
     price: finalPrice,
-    status: isNiemeyerOrBrazil ? (lang === "es" ? "Fechas a petición" : lang === "fr" ? "Sur demande" : "Dates on request") : status,
+    status: isNiemeyerOrBrazil
+      ? (lang === "es" ? "Fechas a petición" : lang === "fr" ? "Sur demande" : "Dates on request")
+      : isCatalog && status === "Completed"
+        ? "Open"
+        : status,
     duration: staticMatch?.duration ?? metaValue(item.meta, "Duration"),
     participants: metaValue(item.meta, "Group size") ?? staticMatch?.participants,
     highlightsTag: metaValue(item.meta, "Category") ?? staticMatch?.highlightsTag,
@@ -726,9 +735,10 @@ function toTripDetail(item: PublicTourDetail): Trip {
         : staticMatch?.price && staticMatch.price !== "On request"
           ? staticMatch.price
           : base.price,
-    status:
-      staticMatch?.status ??
-      normalizeTripStatus(item.status ?? base.status, item.returnDate ?? item.departureDate),
+    status: CATALOG_TRIP_SLUGS.has(item.slug)
+      ? base.status
+      : staticMatch?.status ??
+        normalizeTripStatus(item.status ?? base.status, item.returnDate ?? item.departureDate),
     duration: item.duration ?? staticMatch?.duration ?? base.duration,
     intro: item.description?.map(cleanRawMarkup).filter(Boolean).join("\n\n") || staticMatch?.intro,
     program: item.program?.length
@@ -839,6 +849,13 @@ async function fetchTripsInternal(params: TripListParams = {}): Promise<Trip[]> 
     }
   }
 
+  if (!params.slugs?.length) {
+    const have = new Set(fetchedTrips.map((t) => t.slug));
+    for (const t of await fetchCatalogDestinationTrips()) {
+      if (!have.has(t.slug)) fetchedTrips.push(t);
+    }
+  }
+
   return params.exclude ? fetchedTrips.filter((t) => t.slug !== params.exclude) : fetchedTrips;
 }
 
@@ -878,7 +895,106 @@ const MAP_COMPLETED_SLUGS: readonly string[] = [
   "professional-architectural-trip-to-barcelona-uia-congress-special-architectural-tours", // 12022 — ends 2 Jul 2026
 ];
 
-const MAP_TRIP_SLUGS: readonly string[] = [...MAP_UPCOMING_SLUGS, ...MAP_COMPLETED_SLUGS];
+// Catalog trips — offered on request, blue "CATALOG TRIP" pins on the map and a
+// "Catalog" badge on trip cards. Grouped by the backend's `continent` value, in
+// display order.
+export const CATALOG_TRIPS_BY_REGION: ReadonlyArray<{ region: string; slugs: readonly string[] }> = [
+  {
+    region: "European Architecture",
+    slugs: [
+      "alvar-aalto-architecture", // Finland: Alvar Aalto (on request; destination record, see below)
+      "dutch-architecture",
+      "french-architecture-firminy-le-corbusier-jean-nouvel",
+      "contemporary-architecture-london-olympics",
+      "basel-architecture-ronchamp-le-corbusier",
+      "swedish-danish-architecture",
+      "architecture-of-france", // France and Switzerland: Le Corbusier
+      "switzerland-architecture-peter-zumthor",
+      "german-architecture-mies-van-der-rohe-bauhaus",
+      "glasgow", // Glasgow and Edinburgh: Mackintosh's Modernism
+    ],
+  },
+  {
+    region: "Mediterranean-European Architecture",
+    slugs: [
+      "spanish-architecture-catalan-modernism",
+      "cultural-activities",
+      "portuguese-architecture-of-light-alvaro-siza",
+      "italian-architecture",
+      "greek-architecture",
+    ],
+  },
+  {
+    region: "America",
+    slugs: [
+      "new-york-architecture",
+      "brazilian-architecture-niemeyer",
+      "chile-architecture-landscape",
+      "peru-architecture",
+      "mexican-architecture-luis-barragan",
+    ],
+  },
+  {
+    region: "Asia and Oceania",
+    slugs: [
+      "ancient-indian-architecture-chandigarh-le-corbusier",
+      "modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito",
+      "chinese-architecture",
+    ],
+  },
+  {
+    region: "Africa and Middle East",
+    slugs: ["dubai-abu-dhabi-architecture-buildings"],
+  },
+];
+
+export const CATALOG_TRIP_SLUGS: ReadonlySet<string> = new Set(
+  CATALOG_TRIPS_BY_REGION.flatMap((g) => g.slugs),
+);
+
+// Catalog entries that exist only as a destination record (no tour row) — e.g. the
+// on-request "Finland: Alvar Aalto" listing, distinct from the dated Aalto tour
+// (architecture-trip-to-helsinki-alvar-aalto), which stays an Open trip.
+const CATALOG_DESTINATION_SLUGS: ReadonlySet<string> = new Set(["alvar-aalto-architecture"]);
+
+function catalogDestinationToTrip(d: Destination): Trip {
+  const lang = getSiteLang();
+  const onRequest =
+    lang === "es" ? "Fechas a petición" : lang === "fr" ? "Sur demande" : "Dates on request";
+  const lat = d.latitude ?? null;
+  const lng = d.longitude ?? null;
+  return {
+    slug: d.slug,
+    destination: d.name,
+    country: d.country,
+    continent: d.continent,
+    image: d.image,
+    month: onRequest,
+    dates: onRequest,
+    price: "On request",
+    status: "Open",
+    departures: [],
+    lat,
+    lng,
+    map: lat != null && lng != null ? latLngToMapPercent(lat, lng) : undefined,
+    mapCategoryOverride: "catalog",
+  };
+}
+
+async function fetchCatalogDestinationTrips(): Promise<Trip[]> {
+  try {
+    const destinations = await fetchDestinationsInternal();
+    return destinations.filter((d) => CATALOG_DESTINATION_SLUGS.has(d.slug)).map(catalogDestinationToTrip);
+  } catch {
+    return [];
+  }
+}
+
+const MAP_TRIP_SLUGS: readonly string[] = [
+  ...MAP_UPCOMING_SLUGS,
+  ...MAP_COMPLETED_SLUGS,
+  ...CATALOG_TRIP_SLUGS,
+];
 
 function getMotFallbackImage(mot: MotTripListItem): string {
   if (mot.hero_image && mot.hero_image.trim().length > 0) {
@@ -1183,12 +1299,17 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
 
     standardTrips = res.data
       .filter((item) => allow.has(item.slug))
-      .map((item) => ({
-        ...toTrip(item, textFor(item)),
-        status: completed.has(item.slug)
-          ? ("Completed" as const)
-          : normalizeTripStatus(item.status, item.returnDate ?? item.departureDate),
-      }));
+      .map((item) => {
+        const trip = toTrip(item, textFor(item));
+        // Catalog trips keep toTrip's status (never "Completed"); the blue pin comes from mapCategoryOverride.
+        if (CATALOG_TRIP_SLUGS.has(item.slug)) return trip;
+        return {
+          ...trip,
+          status: completed.has(item.slug)
+            ? ("Completed" as const)
+            : normalizeTripStatus(item.status, item.returnDate ?? item.departureDate),
+        };
+      });
 
     // Any other published trip with a destination, a real price and a scheduled date --
     // e.g. one created via Admin Portal -> Destination -> Trip -- also gets an "Open"
@@ -1208,7 +1329,8 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
       })
       .map((item) => ({ ...toTrip(item, textFor(item)), status: "Open" as const }));
 
-    standardTrips = [...standardTrips, ...extraOpenTrips];
+    const catalogDestinationTrips = await fetchCatalogDestinationTrips();
+    standardTrips = [...standardTrips, ...extraOpenTrips, ...catalogDestinationTrips];
   } catch {
     standardTrips = TRIPS.filter((t) => allow.has(t.slug)).map((t) => ({
       ...t,
@@ -1249,6 +1371,10 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
 
 export async function fetchTripInternal(slug: string): Promise<Trip | undefined> {
   if (!slug) return undefined;
+  if (CATALOG_DESTINATION_SLUGS.has(slug)) {
+    const base = (await fetchCatalogDestinationTrips()).find((t) => t.slug === slug);
+    if (base) return { ...findStaticTrip(slug), ...base };
+  }
   try {
     const lang = getSiteLang();
     const langParam = lang !== "en" ? `&lang=${lang}` : "";
@@ -1523,8 +1649,9 @@ async function motFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
+    // Pydantic validator messages arrive as "Value error, <reason>" — show just the reason.
     const detail = Array.isArray(body?.detail)
-      ? body.detail.map((d: { msg?: string }) => d?.msg ?? "").join("; ")
+      ? body.detail.map((d: { msg?: string }) => (d?.msg ?? "").replace(/^Value error, /, "")).join("; ")
       : body?.detail;
     throw new Error(detail || body?.error || `Request failed with status ${res.status}`);
   }
@@ -1817,7 +1944,16 @@ export interface MotQuotePayload {
     provider?: string;
     total_price: number;
     summary?: string;
+    // Stored on the booking so staff see every leg of the chosen flight.
+    airline?: string;
+    flight_number?: string;
+    departure_time?: string;
+    cabin_class?: string;
+    segments?: Array<Record<string, unknown>>;
   } | null;
+  // Who the selected flight was searched for — checkout only auto-books the GDS
+  // seats when these match the travellers exactly.
+  flight_pax?: MotFlightPaxInput;
   flight_needed?: boolean;
   flight_mode?: "own" | "recommended" | "arrange";
   selected_package_id?: string;
@@ -1888,6 +2024,7 @@ export async function searchMotFlights(payload: {
   direct_only?: boolean;
   low_cost?: boolean;
   multi_destination?: boolean;
+  cabin_class?: "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
 }): Promise<MotFlightSearchResult> {
   const r = await motFetch<MotFlightSearchResult>("/flights/search", {
     method: "POST",

@@ -47,6 +47,8 @@ const COMPLETED_SLUGS = new Set([
 const COMPLETED_IMAGE_RE = /completed|complited|coperend/i;
 
 function isCompletedTrip(trip: { slug?: string; status?: string | null; image?: string | null; mapCategoryOverride?: string | null }): boolean {
+  // Catalog trips are offered on request — never hidden as completed.
+  if (trip.mapCategoryOverride === "catalog") return false;
   if (trip.slug && COMPLETED_SLUGS.has(trip.slug)) return true;
   const s = (trip.status || "").trim().toLowerCase();
   if (s === "completed" || s === "complete" || s === "past" || s === "archived") return true;
