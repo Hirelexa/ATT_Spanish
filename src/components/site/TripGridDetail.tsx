@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { CatalogBudgetDialog } from "@/components/site/CatalogBudgetDialog";
 import type { Trip, HotelItem } from "@/components/site/TripCard";
 import { sanitizeAndFormatParagraphs, cleanRawMarkup, cleanPriceZeros } from "@/lib/sanitizeProgramText";
 
@@ -369,6 +370,8 @@ export function TripGridDetail({
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<TabKey | null>("program");
   const [hoveredDayImages, setHoveredDayImages] = useState<string[] | undefined>(undefined);
+  // Catalog trips: "Get My Budget" opens the enquiry popup instead of the booking engine.
+  const [budgetOpen, setBudgetOpen] = useState(false);
 
   if (isLoading) {
     return (
@@ -405,6 +408,10 @@ export function TripGridDetail({
   const departures = trip.departures ?? [];
 
   const handleProceedToBudget = (date?: string) => {
+    if (trip.mapCategoryOverride === "catalog") {
+      setBudgetOpen(true);
+      return;
+    }
     if (onProceedToBudget) {
       onProceedToBudget(date);
       return;
@@ -444,6 +451,14 @@ export function TripGridDetail({
 
   return (
     <div className="w-full font-mono bg-[var(--paper)] text-[var(--ink)]">
+      {trip.mapCategoryOverride === "catalog" && (
+        <CatalogBudgetDialog
+          open={budgetOpen}
+          onOpenChange={setBudgetOpen}
+          tripName={trip.destination}
+          tripSlug={trip.slug}
+        />
+      )}
       <div className="flex flex-col lg:flex-row border-2 border-[var(--ink)] lg:h-[680px]">
         <div className="lg:w-1/2 shrink-0 h-72 lg:h-full overflow-hidden bg-neutral-900 border-b-2 lg:border-b-0 lg:border-r-2 border-[var(--ink)] relative">
           {trip.image || hoveredDayImages?.[0] ? (

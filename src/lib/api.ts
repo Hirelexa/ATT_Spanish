@@ -1512,7 +1512,11 @@ export interface MotQuoteBreakdown {
   land: number;
   hotels: number;
   flights: number;
+  /** Flight Service Fee: per-traveller fee × everyone on a flight booked through us. */
   flight_fees: number;
+  /** Card fee on the total booking amount (every booking); absent on older backends. */
+  card_fee?: number;
+  card_fee_percent?: number;
   addons: number;
   pre_night: number;
   duration_adjust: number;
@@ -1581,7 +1585,11 @@ export interface MotHotelResult {
   rating?: number;
   address?: string;
   image_url?: string;
-  room_type?: string;
+  room_type?: string | null;
+  /** Bed configuration set by the admin; null = not specified (never guessed). */
+  bed_type?: "SINGLE" | "DOUBLE" | "TWIN" | "TRIPLE" | null;
+  /** Guests the room sleeps, derived from bed_type by the backend. */
+  capacity?: number | null;
   price_per_night: number;
   total_price?: number;
   currency?: string;
@@ -1924,7 +1932,8 @@ export interface MotQuotePayload {
   room_selection?: { single: number; double: number; twin: number };
   wants_pre_night?: boolean;
   pre_night_date?: string;
-  selected_addons?: Array<{ addon_id: string; quantity: number }>;
+  // PER_PERSON add-ons send traveller_indexes (0-based) — priced per selected traveller.
+  selected_addons?: Array<{ addon_id: string; quantity: number; traveller_indexes?: number[] }>;
   selected_hotels?: Array<{
     city: string;
     hotel_id?: string;
@@ -2009,11 +2018,12 @@ export async function searchMotHotels(payload: {
   guests: number;
   rooms: number;
 }): Promise<MotHotelResult[]> {
+  // Hotel photos are uploaded in the admin; stored upload URLs are made loadable here.
   const r = await motFetch<{ hotels: MotHotelResult[] }>("/hotels/search", {
     method: "POST",
     body: JSON.stringify(payload),
   });
-  return r.hotels || [];
+  return (r.hotels || []).map((h) => ({ ...h, image_url: h.image_url ? fixImageUrl(h.image_url) : h.image_url }));
 }
 
 export async function searchMotFlights(payload: {

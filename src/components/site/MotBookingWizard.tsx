@@ -1,4 +1,4 @@
-function getRoomCapacity(roomType?: string, customCapacity?: number): number {
+function getRoomCapacity(roomType?: string | null, customCapacity?: number | null): number {
   if (typeof customCapacity === "number" && customCapacity > 0) return customCapacity;
   if (!roomType) return 2;
   const t = roomType.toLowerCase();
@@ -101,6 +101,8 @@ const ADDONS_COPY = {
   co2AmountLabel: "Su contribución",
   reviewYes: (amount: string) => `Sí — contribución de ${amount}, incluida en su total`,
   reviewNo: "No añadido",
+  addForAll: (n: number) => `Añadir para todos los viajeros (${n})`,
+  addToBooking: "Añadir a la reserva",
   edit: "Editar",
 };
 
@@ -297,6 +299,15 @@ const FORMULA_COPY = {
   infants: (n: number) => `${n} ${n === 1 ? "bebé" : "bebés"}`,
   fareFor: (total: string, who: string) => `${total} tarifa total para ${who}`,
   approxEach: (amount: string) => ` (≈ ${amount} cada uno)`,
+  // Hotel bed configuration as set by the admin; never guessed.
+  bedType: (t?: string | null) =>
+    t === "SINGLE" ? "Cama individual" : t === "DOUBLE" ? "Cama doble" : t === "TWIN" ? "Dos camas" : t === "TRIPLE" ? "Habitación triple" : "Tipo de cama no especificado",
+  flightServiceFee: "Tarifa de servicio de vuelo",
+  cardFee: (pct: number) => `Comisión de tarjeta (${pct} %)`,
+  cardFeeOnTotal: "Calculada sobre el importe total de la reserva",
+  itineraries: "Itinerarios",
+  planDeposit: "Plan de pago seleccionado: Depósito hoy + Cuotas",
+  planFull: "Plan de pago seleccionado: Pago completo hoy",
   paymentOption: "Opción de pago",
   depositTitle: "Depósito por persona",
   depositNow: (amount: string) => `${amount} por persona ahora`,
@@ -459,9 +470,19 @@ function BookInner({
   };
   const [hotelLoading, setHotelLoading] = useState<string | null>(null);
 
-  const [addonQty, setAddonQty] = useState<Record<string, number>>(() =>
+  // Every add-on is on/off (one checkbox). A ticked PER_PERSON add-on covers every traveller.
+  const [addonQtyState, setAddonQty] = useState<Record<string, number>>(() =>
     Object.fromEntries(trip.addons.filter((a) => a.is_default).map((a) => [a.id, 1])),
   );
+  const allTravellerIndexes = () => Array.from({ length: numPax }, (_, i) => i);
+  // How many of each add-on: every traveller for a ticked PER_PERSON add-on, 1 otherwise.
+  const addonQty = useMemo<Record<string, number>>(() => {
+    const out: Record<string, number> = {};
+    for (const a of trip.addons) {
+      if ((addonQtyState[a.id] ?? 0) > 0) out[a.id] = a.pricing_type === "PER_PERSON" ? numPax : 1;
+    }
+    return out;
+  }, [addonQtyState, numPax, trip.addons]);
 
   // Optional voluntary "Save Carbon CO2" contribution. The text is kept as typed (`co2Draft`);
   // `co2Amount` is the validated number that goes to the quote, 0 when not selected/invalid.
@@ -522,6 +543,23 @@ function BookInner({
         },
       ];
     });
+  };
+
+  // Multi-Destination: optional return flight from the last destination back to the first origin.
+  const [multiReturn, setMultiReturn] = useState(false);
+  const [multiReturnDate, setMultiReturnDate] = useState("");
+  const multiReturnFrom = multiLegs[multiLegs.length - 1];
+  const multiReturnTo = multiLegs[0];
+  const toggleMultiReturn = (on: boolean) => {
+    setMultiReturn(on);
+    if (on && !multiReturnDate) {
+      const base = multiLegs[multiLegs.length - 1]?.departDate || startDate;
+      const d = new Date(base);
+      if (base && !isNaN(d.getTime())) {
+        d.setDate(d.getDate() + 3);
+        setMultiReturnDate(d.toISOString().slice(0, 10));
+      }
+    }
   };
 
   const removeMultiLeg = (index: number) => {
@@ -682,7 +720,7 @@ function BookInner({
             ? [unitFactor, [Math.max(roomCount, 1), FORMULA_COPY.rooms(Math.max(roomCount, 1))]]
             : a.pricing_type === "PER_BOOKING"
               ? [unitFactor]
-              : [unitFactor, [numPax, FORMULA_COPY.travelers(numPax)]];
+              : [[qty, FORMULA_COPY.travelers(qty)]];
       const amount = Math.round(factors.reduce((acc, [n]) => acc * n, a.price ?? 0) * 100) / 100;
       return { id: a.id, title: a.title, qty, amount, formula: priceFormula(formulaCcy, a.price ?? 0, factors) };
     });
@@ -692,10 +730,13 @@ function BookInner({
   const hotelFormulas = trip.city_nights.flatMap((c) =>
     getCityRooms(c.city).map((r) => ({
       amount: (r.hotel.price_per_night || 0) * r.quantity * r.nights,
-      text: priceFormula(formulaCcy, r.hotel.price_per_night || 0, [
-        [r.quantity, FORMULA_COPY.rooms(r.quantity)],
-        [r.nights, FORMULA_COPY.nights(r.nights)],
-      ]),
+      text: (() => {
+        const maths = priceFormula(formulaCcy, r.hotel.price_per_night || 0, [
+          [r.quantity, FORMULA_COPY.rooms(r.quantity)],
+          [r.nights, FORMULA_COPY.nights(r.nights)],
+        ]);
+        return maths ? `${r.hotel.name} · ${FORMULA_COPY.bedType(r.hotel.bed_type)}: ${maths}` : null;
+      })(),
     })),
   );
   const flightServiceFee = trip.flight_service_fee ?? 80;
@@ -705,7 +746,11 @@ function BookInner({
     const b = quote.breakdown;
     const landPp = selectedPackage?.price ?? trip.starting_price ?? 0;
     const one = (s: string | null) => (s ? [s] : []);
-    const flightFeesCalc = Math.round((flightServiceFee + (b.flights * flightCardPct) / 100) * 100) / 100;
+    // Card fee: a percentage of the booking total before the fee itself.
+    const cardFee = b.card_fee ?? 0;
+    const cardPct = b.card_fee_percent ?? flightCardPct;
+    const cardBase = Math.round((b.grand_total - cardFee) * 100) / 100;
+    const cardFeeMatches = Math.abs(Math.round(cardBase * cardPct) / 100 - cardFee) < 0.005;
     // Aramix prices the whole itinerary (every leg) per passenger; infants are extra on top.
     const pricedPax = (flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0);
     const flightInfants = flightPax.infants || 0;
@@ -738,9 +783,21 @@ function BookInner({
                   (flightInfants ? "" : FORMULA_COPY.approxEach(money(b.flights / pricedPax, b.currency))),
             ]
           : [],
-      flight_fees:
-        Math.abs(flightFeesCalc - b.flight_fees) <= 0.01
-          ? [`${money(flightServiceFee, b.currency)} + ${flightCardPct}% × ${money(b.flights, b.currency)} = ${money(b.flight_fees, b.currency)}`]
+      // Flight Service Fee: the per-traveller fee × everyone on the flight.
+      flight_fees: one(
+        priceFormula(
+          b.currency,
+          flightServiceFee,
+          [[pricedPax + flightInfants, FORMULA_COPY.travelers(pricedPax + flightInfants)]],
+          b.flight_fees,
+        ),
+      ),
+      card_fee:
+        cardFee > 0 && cardFeeMatches
+          ? [
+              `${cardPct}% × ${money(cardBase, b.currency)} = ${money(cardFee, b.currency)}`,
+              `${money(cardBase, b.currency)} + ${money(cardFee, b.currency)} = ${money(b.grand_total, b.currency)}`,
+            ]
           : [],
       addons: addonLinesMatch ? addonLines.flatMap((l) => (l.formula ? [`${l.title}: ${l.formula}`] : [])) : [],
       pre_night: one(
@@ -787,7 +844,11 @@ function BookInner({
           pre_night_date: wantsPreNight && preNightDate ? preNightDate : undefined,
           selected_addons: Object.entries(addonQty)
             .filter(([, q]) => q > 0)
-            .map(([addon_id, quantity]) => ({ addon_id, quantity })),
+            .map(([addon_id, quantity]) =>
+              trip.addons.find((a) => a.id === addon_id)?.pricing_type === "PER_PERSON"
+                ? { addon_id, quantity: 1, traveller_indexes: allTravellerIndexes() }
+                : { addon_id, quantity },
+            ),
           selected_hotels: trip.city_nights.flatMap((c) => {
             const rooms = getCityRooms(c.city);
             return rooms.flatMap((r) =>
@@ -795,7 +856,7 @@ function BookInner({
                 city: c.city,
                 hotel_id: r.hotel.hotel_id,
                 name: r.hotel.name,
-                room_type: r.hotel.room_type,
+                room_type: r.hotel.room_type ?? FORMULA_COPY.bedType(r.hotel.bed_type),
                 quantity: 1,
                 capacity: r.capacity,
                 nights: r.nights,
@@ -938,6 +999,17 @@ function BookInner({
           departure_date: leg.departDate,
         });
       }
+      if (multiReturn) {
+        if (!multiReturnDate) {
+          setFlightError("Return flight: Pick a departure date.");
+          return;
+        }
+        legsPayload.push({
+          origin: legsPayload[legsPayload.length - 1].destination,
+          destination: legsPayload[0].origin,
+          departure_date: multiReturnDate,
+        });
+      }
     } else {
       const from = await resolveAirport(flightFrom, flightFromDraft);
       const to = await resolveAirport(flightTo, flightToDraft);
@@ -1078,13 +1150,17 @@ function BookInner({
         (l) => !(l.from?.iata || l.fromDraft.trim()) || !(l.to?.iata || l.toDraft.trim()) || !l.departDate,
       );
       if (incomplete >= 0) return `Flight Leg ${incomplete + 1}: enter From, To and a departure date.`;
-      return flightLegsProblem(
-        multiLegs.map((l) => ({
+      if (multiReturn && !multiReturnDate) return "Return flight: enter a departure date.";
+      return flightLegsProblem([
+        ...multiLegs.map((l) => ({
           origin: l.from?.iata,
           destination: l.to?.iata,
           departure_date: l.departDate,
         })),
-      );
+        ...(multiReturn
+          ? [{ origin: multiReturnFrom?.to?.iata, destination: multiReturnTo?.from?.iata, departure_date: multiReturnDate }]
+          : []),
+      ]);
     }
     const fromOk = !!(flightFrom?.iata || flightFromDraft.trim());
     const toOk = !!(flightTo?.iata || flightToDraft.trim());
@@ -1114,7 +1190,12 @@ function BookInner({
         (leg, idx) =>
           `Leg ${idx + 1}: ${leg.fromDraft || leg.from?.iata || "?"} → ${leg.toDraft || leg.to?.iata || "?"} on ${leg.departDate || "TBD"}`
       );
-      return `Multi-Destination Flight Request (${multiLegs.length} legs):\n${parts.join("\n")}${flightNotes ? `\n\nNotes: ${flightNotes}` : ""}`;
+      if (multiReturn) {
+        parts.push(
+          `Return: ${multiReturnFrom?.toDraft || multiReturnFrom?.to?.iata || "?"} → ${multiReturnTo?.fromDraft || multiReturnTo?.from?.iata || "?"} on ${multiReturnDate || "TBD"}`,
+        );
+      }
+      return `Multi-Destination Flight Request (${parts.length} legs):\n${parts.join("\n")}${flightNotes ? `\n\nNotes: ${flightNotes}` : ""}`;
     }
     if (flightMode === "recommended" && !selectedFlight) return flightNotes.trim() || undefined;
     if (flightMode !== "arrange") return undefined;
@@ -1461,7 +1542,7 @@ function BookInner({
                             <div className="space-y-0.5 mt-1">
                               {rooms.map((r, ri) => (
                                 <div key={ri} className="text-xs text-[var(--ink)]/70 flex justify-between">
-                                  <span>{r.quantity}× {r.hotel.room_type || r.hotel.name}</span>
+                                  <span>{r.quantity}× {r.hotel.name} · {FORMULA_COPY.bedType(r.hotel.bed_type)}</span>
                                   <span>({r.capacity * r.quantity} beds)</span>
                                 </div>
                               ))}
@@ -1568,15 +1649,16 @@ function BookInner({
                       ["Duration change", breakdown.duration_adjust, "duration_adjust"],
                       ["Hotels", breakdown.hotels, "hotels"],
                       ["Flights", breakdown.flights, "flights"],
-                      ["Flight fees", breakdown.flight_fees, "flight_fees"],
+                      [FORMULA_COPY.flightServiceFee, breakdown.flight_fees, "flight_fees"],
                       ["Add-ons", breakdown.addons, "addons"],
                       [ADDONS_COPY.co2Title, breakdown.co2_offset ?? 0, "co2_offset"],
                       ["Extra night", breakdown.pre_night, "pre_night"],
                       ["Discount", -breakdown.discount, "discount"],
+                      [FORMULA_COPY.cardFee(breakdown.card_fee_percent ?? 2.5), breakdown.card_fee ?? 0, "card_fee"],
                     ] as const
                   )
-                    .filter(([k, v]) =>
-                      k === "Duration change" || k === "Flight fees" || k === ADDONS_COPY.co2Title
+                    .filter(([, v, key]) =>
+                      ["duration_adjust", "flight_fees", "co2_offset", "card_fee"].includes(key)
                         ? Number(v || 0) !== 0
                         : true,
                     )
@@ -2063,13 +2145,25 @@ function BookInner({
                             }`}
                           >
                             <div className="space-y-1.5">
+                              {/* Hotel photo — uploaded in Admin → MOT → Hotels */}
+                              {h.image_url && (
+                                <img
+                                  src={h.image_url}
+                                  alt={h.name}
+                                  loading="lazy"
+                                  className="w-full h-36 object-cover border border-[var(--ink)]/20 mb-1"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = "none";
+                                  }}
+                                />
+                              )}
                               <div className="flex items-start justify-between gap-2">
                                 <div>
                                   <div className="font-bold text-sm text-[var(--ink)] uppercase leading-snug">
                                     {h.name}
                                   </div>
                                   <div className="text-[11px] font-semibold text-[var(--ink)]/70">
-                                    {h.room_type || "Standard Room"}
+                                    {FORMULA_COPY.bedType(h.bed_type)}
                                   </div>
                                 </div>
                                 {isSelected && (
@@ -2235,21 +2329,14 @@ function BookInner({
                       <div className="text-base text-[var(--ink)]/55 mt-1">{a.description}</div>
                     )}
                   </div>
-                  <label className="shrink-0 text-xs uppercase font-bold text-[var(--ink)]/60 text-right">
-                    Qty
-                    <select
-                      value={addonQty[a.id] ?? 0}
-                      onChange={(e) =>
-                        setAddonQty((p) => ({ ...p, [a.id]: Number(e.target.value) }))
-                      }
-                      className={FIELD + " block mt-1 w-20"}
-                    >
-                      {Array.from({ length: (a.max_quantity ?? 10) + 1 }, (_, n) => (
-                        <option key={n} value={n}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
+                  <label className="shrink-0 flex items-center gap-2 text-sm font-bold uppercase cursor-pointer max-w-[14rem]">
+                    <input
+                      type="checkbox"
+                      className="w-5 h-5 shrink-0"
+                      checked={(addonQtyState[a.id] ?? 0) > 0}
+                      onChange={(e) => setAddonQty((p) => ({ ...p, [a.id]: e.target.checked ? 1 : 0 }))}
+                    />
+                    {a.pricing_type === "PER_PERSON" ? ADDONS_COPY.addForAll(numPax) : ADDONS_COPY.addToBooking}
                   </label>
                 </div>
               ))}
@@ -2477,7 +2564,7 @@ function BookInner({
                           </div>
                         ))}
 
-                        {multiLegs.length < 6 && (
+                        {multiLegs.length + (multiReturn ? 1 : 0) < 6 && (
                           <button
                             type="button"
                             onClick={addMultiLeg}
@@ -2486,6 +2573,58 @@ function BookInner({
                             + Añadir otro trayecto
                           </button>
                         )}
+
+                        {/* Return journey — appended as the final leg of the multi-segment search */}
+                        <div className="p-4 bg-[var(--paper)]/40 border-2 border-[var(--ink)]/20 space-y-3">
+                          <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={multiReturn}
+                              disabled={!multiReturn && multiLegs.length >= 6}
+                              onChange={(e) => toggleMultiReturn(e.target.checked)}
+                              className="w-4 h-4 accent-[var(--coral)]"
+                            />
+                            <Plane className="w-3.5 h-3.5 text-[var(--coral)] rotate-180" aria-hidden />
+                            Añadir vuelo de vuelta
+                            {multiReturnTo?.from?.iata || multiReturnTo?.fromDraft
+                              ? ` a ${multiReturnTo.from?.iata || multiReturnTo.fromDraft}`
+                              : " a su aeropuerto de origen"}
+                          </label>
+                          {!multiReturn && multiLegs.length >= 6 && (
+                            <p className="text-[11px] text-[var(--ink)]/60">
+                              Elimine un trayecto para añadir la vuelta (máx. 6 trayectos en total).
+                            </p>
+                          )}
+                          {multiReturn && (
+                            <div className="grid sm:grid-cols-3 gap-3 items-end">
+                              <div>
+                                <span className="block text-xs font-bold uppercase mb-1 text-[var(--ink)]/70">Desde (vuelta)</span>
+                                <span className="block border-2 border-[var(--ink)]/20 bg-white px-3 py-2 text-sm font-bold">
+                                  {multiReturnFrom?.to?.iata || multiReturnFrom?.toDraft || "Último destino"}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="block text-xs font-bold uppercase mb-1 text-[var(--ink)]/70">Hasta (vuelta)</span>
+                                <span className="block border-2 border-[var(--ink)]/20 bg-white px-3 py-2 text-sm font-bold">
+                                  {multiReturnTo?.from?.iata || multiReturnTo?.fromDraft || "Aeropuerto de origen"}
+                                </span>
+                              </div>
+                              <div>
+                                <label htmlFor="multi-return-date" className="block text-xs font-bold uppercase mb-1 text-[var(--ink)]/70">
+                                  Fecha de vuelta
+                                </label>
+                                <input
+                                  id="multi-return-date"
+                                  type="date"
+                                  value={multiReturnDate}
+                                  min={multiReturnFrom?.departDate || undefined}
+                                  onChange={(e) => setMultiReturnDate(e.target.value)}
+                                  className={FIELD + " w-full"}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     ) : (
                       <div className="grid sm:grid-cols-2 gap-4">
@@ -3070,7 +3209,7 @@ function BookInner({
                                 <div key={ri} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 p-2 bg-white border border-[var(--ink)]/10">
                                   <div>
                                     <span className="font-bold text-sm text-[var(--ink)] block">
-                                      {r.quantity} × {r.hotel.name} {r.hotel.room_type ? `· ${r.hotel.room_type}` : ""}
+                                      {r.quantity} × {r.hotel.name} · {FORMULA_COPY.bedType(r.hotel.bed_type)}
                                     </span>
                                     <span className="text-[var(--ink)]/60 text-[11px]">
                                       Capacity: {r.capacity} pax/room ({r.capacity * r.quantity} beds total) · {money(r.hotel.price_per_night, trip.currency)} / room / night
@@ -3314,9 +3453,10 @@ function BookInner({
                           formulas: breakdownFormulas.flights,
                         }] : []),
                         ...(quote.breakdown.flight_fees ? [{
-                          label: "Flight Service & Card Fee",
+                          label: FORMULA_COPY.flightServiceFee,
                           meta: undefined,
-                          quantity: 1,
+                          quantity:
+                            (flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0) + (flightPax.infants || 0),
                           amount: quote.breakdown.flight_fees,
                           formulas: breakdownFormulas.flight_fees,
                         }] : []),
@@ -3326,13 +3466,13 @@ function BookInner({
                           ? addonLinesMatch
                             ? addonLines.map((l) => ({
                                 label: l.title,
-                                meta: SUMMARY_COPY.addons,
+                                meta: FORMULA_COPY.itineraries,
                                 quantity: l.qty,
                                 amount: l.amount,
                                 formulas: l.formula ? [l.formula] : [],
                               }))
                             : [{
-                                label: SUMMARY_COPY.addons,
+                                label: FORMULA_COPY.itineraries,
                                 meta: addonLines.map((l) => `${l.title} (×${l.qty})`).join(", "),
                                 quantity: addonLines.reduce((s, l) => s + l.qty, 0) || 1,
                                 amount: quote.breakdown.addons,
@@ -3401,6 +3541,24 @@ function BookInner({
                                   <td className="p-3 text-right font-bold text-sm">-{money(quote.breakdown.discount, quote.breakdown.currency)}</td>
                                 </tr>
                               )}
+                              {/* Card fee — on the total booking amount (after any discount) */}
+                              {(quote.breakdown.card_fee ?? 0) > 0 && (
+                                <tr className="hover:bg-[var(--paleblue)]/20 transition-colors">
+                                  <td className="p-3 font-medium text-[var(--ink)]">
+                                    <span className="font-bold">{FORMULA_COPY.cardFee(quote.breakdown.card_fee_percent ?? 2.5)}</span>
+                                    <span className="text-xs text-[var(--ink)]/60 block mt-0.5">{FORMULA_COPY.cardFeeOnTotal}</span>
+                                    {breakdownFormulas.card_fee?.map((line) => (
+                                      <span key={line} className="text-xs text-[var(--ink)]/80 font-semibold block mt-0.5 tabular-nums">
+                                        {line}
+                                      </span>
+                                    ))}
+                                  </td>
+                                  <td className="p-3 text-center text-[var(--ink)]/70 font-semibold">—</td>
+                                  <td className="p-3 text-right font-bold text-[var(--ink)] text-sm">
+                                    {money(quote.breakdown.card_fee ?? 0, quote.breakdown.currency)}
+                                  </td>
+                                </tr>
+                              )}
                             </tbody>
                             <tfoot className="bg-[var(--paper)] font-bold border-t-2 border-[var(--ink)]">
                               <tr>
@@ -3422,13 +3580,68 @@ function BookInner({
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--ink)]/20 pb-2.5">
                         <span className="font-bold uppercase tracking-wider text-sm text-[var(--ink)] flex items-center gap-1.5">
                           <CreditCard className="w-4 h-4 text-[var(--coral)]" />
-                          Plan de pago seleccionado: Depósito hoy + Cuotas
+                          {paymentPlan === "full" ? FORMULA_COPY.planFull : FORMULA_COPY.planDeposit}
                         </span>
                         <div className="text-right">
                           <span className="text-[10px] uppercase font-bold text-[var(--ink)]/60 block">A pagar hoy para confirmar reserva:</span>
                           <span className="font-bold text-lg text-[var(--coral)]">
                             {money(quote.breakdown.due_now, quote.breakdown.currency)}
                           </span>
+                        </div>
+                      </div>
+
+                      {/* Payment option — chosen here on Review; the Payment step just collects the payment.
+                          Radio-style cards: pointer + hover lift, filled radio and coral border when selected. */}
+                      <div className="bg-white border-2 border-[var(--ink)] p-4 sm:p-5 shadow-[4px_4px_0_0_var(--ink)]">
+                        <div id="payment-option-label" className="text-sm font-bold uppercase tracking-wider mb-3">
+                          {FORMULA_COPY.paymentOption}
+                        </div>
+                        <div role="radiogroup" aria-labelledby="payment-option-label" className="grid sm:grid-cols-2 gap-3">
+                          {(
+                            [
+                              {
+                                key: "deposit" as const,
+                                title: FORMULA_COPY.depositTitle,
+                                body: `${
+                                  depositPerPerson > 0
+                                    ? FORMULA_COPY.depositNow(money(depositPerPerson, trip.currency))
+                                    : FORMULA_COPY.depositFallback
+                                }${FORMULA_COPY.depositRest}`,
+                              },
+                              { key: "full" as const, title: FORMULA_COPY.fullTitle, body: FORMULA_COPY.fullBody },
+                            ]
+                          ).map((opt) => {
+                            const selected = paymentPlan === opt.key;
+                            return (
+                              <button
+                                key={opt.key}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                onClick={() => setPaymentPlan(opt.key)}
+                                className={`group w-full text-left border-2 p-4 flex items-start gap-3 cursor-pointer transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--coral)] focus-visible:ring-offset-2 ${
+                                  selected
+                                    ? "border-[var(--coral)] bg-[var(--paleblue)]/50 shadow-[3px_3px_0_0_var(--ink)]"
+                                    : "border-[var(--ink)]/30 bg-white hover:border-[var(--ink)] hover:shadow-[3px_3px_0_0_var(--ink)] hover:-translate-x-px hover:-translate-y-px"
+                                }`}
+                              >
+                                <span
+                                  aria-hidden
+                                  className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                    selected ? "border-[var(--coral)]" : "border-[var(--ink)]/40 group-hover:border-[var(--ink)]"
+                                  }`}
+                                >
+                                  {selected && <span className="w-2.5 h-2.5 rounded-full bg-[var(--coral)]" />}
+                                </span>
+                                <span className="min-w-0">
+                                  <span className={`block text-sm font-bold uppercase ${selected ? "text-[var(--coral)]" : "text-[var(--ink)]"}`}>
+                                    {opt.title}
+                                  </span>
+                                  <span className="block text-sm text-[var(--ink)]/70 mt-1 leading-snug">{opt.body}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
 
@@ -3485,38 +3698,38 @@ function BookInner({
                 </div>
               </div>
 
-              {/* 7B. Contraseña Promocional – Artchitectours Card */}
+              {/* 7B. Pasaporte Promocional – Artchitectours Card */}
               <div className="border-2 border-[var(--ink)] bg-white p-5 shadow-[4px_4px_0_0_var(--ink)] space-y-3">
                 <div className="flex items-center gap-2 text-base font-bold uppercase tracking-[0.12em] text-[var(--ink)]">
                   <ShieldCheck className="w-5 h-5 text-[var(--coral)] shrink-0" aria-hidden />
-                  Contraseña Promocional – Artchitectours
+                  Pasaporte Promocional – Artchitectours
                 </div>
                 <p className="text-xs text-[var(--ink)]/70">
-                  Si realiza la reserva como parte de un grupo institucional, colegio/asociación de arquitectos, delegación universitaria o programa corporativo privado, introduzca aquí su contraseña promocional privada de Artchitectours.
+                  Si realiza la reserva como parte de un grupo institucional, colegio/asociación de arquitectos, delegación universitaria o programa corporativo privado, introduzca aquí su pasaporte promocional privado de Artchitectours.
                 </p>
                 <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
                   <input
                     value={promotionPassword}
-                    placeholder="CONTRASEÑA PROMOCIONAL"
+                    placeholder="PASAPORTE PROMOCIONAL"
                     onChange={(e) => setPromotionPassword(e.target.value)}
                     className={FIELD + " w-full sm:w-80 uppercase font-bold tracking-wider"}
                   />
                   {promotionPassword.trim() && quoteLoading && (
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--ink)]/70 bg-[var(--paleblue)]/40 px-3 py-2 border border-[var(--ink)]/20">
                       <Loader2 className="w-4 h-4 shrink-0 animate-spin text-[var(--ink)]/60" />
-                      Verificando contraseña…
+                      Verificando pasaporte…
                     </span>
                   )}
                   {promotionPassword.trim() && !quoteLoading && quote?.promotion_password_valid === true && (
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#047857] bg-[#ecfdf5] px-3 py-2 border border-[#a7f3d0]">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      {quote.promotion_password_message || "Contraseña promocional verificada para acceso privado / institucional"}
+                      {quote.promotion_password_message || "Pasaporte promocional verificado para acceso privado / institucional"}
                     </span>
                   )}
                   {promotionPassword.trim() && !quoteLoading && quote && quote.promotion_password_valid === false && (
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#b91c1c] bg-[#fef2f2] px-3 py-2 border border-[#fecaca]">
                       <AlertCircle className="w-4 h-4 shrink-0" />
-                      {quote.promotion_password_message || "Contraseña promocional no válida"}
+                      {quote.promotion_password_message || "Pasaporte promocional no válido"}
                     </span>
                   )}
                 </div>
@@ -3526,7 +3739,7 @@ function BookInner({
               <div className="border-2 border-[var(--ink)] bg-white p-5 shadow-[4px_4px_0_0_var(--ink)] space-y-3">
                 <div className="flex items-center gap-2 text-base font-bold uppercase tracking-[0.12em] text-[var(--ink)]">
                   <Mail className="w-5 h-5 text-[var(--coral)] shrink-0" aria-hidden />
-                  Boletín Artchitectours y Novedades de Arquitectura
+                  Boletín Artchitectours
                 </div>
                 <label className="flex items-start gap-3.5 cursor-pointer p-3 bg-[var(--paper)]/40 border border-[var(--ink)]/15 hover:bg-[var(--paleblue)]/20 transition-colors">
                   <input
@@ -3619,45 +3832,6 @@ function BookInner({
 
           {step === 6 && (
             <div className="space-y-6">
-              {/* Payment option — Full payment or Deposit per person. Changing it re-quotes,
-                  and the pay buttons stay disabled until the new quote lands. */}
-              <div className="border-2 border-[var(--ink)] p-5 shadow-[4px_4px_0_0_var(--ink)]">
-                <label className="block text-base font-bold uppercase mb-3">{FORMULA_COPY.paymentOption}</label>
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentPlan("deposit")}
-                    aria-pressed={paymentPlan === "deposit"}
-                    className={`text-left border-2 p-4 ${
-                      paymentPlan === "deposit"
-                        ? "border-[var(--coral)] bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)]"
-                        : "border-[var(--ink)]/40"
-                    }`}
-                  >
-                    <div className="text-base font-bold uppercase">{FORMULA_COPY.depositTitle}</div>
-                    <div className="text-sm text-[var(--ink)]/60 mt-1">
-                      {depositPerPerson > 0
-                        ? FORMULA_COPY.depositNow(money(depositPerPerson, trip.currency))
-                        : FORMULA_COPY.depositFallback}
-                      {FORMULA_COPY.depositRest}
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentPlan("full")}
-                    aria-pressed={paymentPlan === "full"}
-                    className={`text-left border-2 p-4 ${
-                      paymentPlan === "full"
-                        ? "border-[var(--coral)] bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)]"
-                        : "border-[var(--ink)]/40"
-                    }`}
-                  >
-                    <div className="text-base font-bold uppercase">{FORMULA_COPY.fullTitle}</div>
-                    <div className="text-sm text-[var(--ink)]/60 mt-1">{FORMULA_COPY.fullBody}</div>
-                  </button>
-                </div>
-              </div>
-
               {/* Payment Method Selector */}
               <div className="flex flex-wrap gap-3">
                 {(["paypal", "bank"] as const).map((m) => (
@@ -3986,15 +4160,16 @@ function BookInner({
                   ["Duration change", quote.breakdown.duration_adjust, "duration_adjust"],
                   ["Hotels", quote.breakdown.hotels, "hotels"],
                   ["Flights", quote.breakdown.flights, "flights"],
-                  ["Flight fees", quote.breakdown.flight_fees, "flight_fees"],
+                  [FORMULA_COPY.flightServiceFee, quote.breakdown.flight_fees, "flight_fees"],
                   ["Add-ons", quote.breakdown.addons, "addons"],
                   [ADDONS_COPY.co2Title, quote.breakdown.co2_offset ?? 0, "co2_offset"],
                   ["Extra night", quote.breakdown.pre_night, "pre_night"],
                   ["Discount", -quote.breakdown.discount, "discount"],
+                  [FORMULA_COPY.cardFee(quote.breakdown.card_fee_percent ?? 2.5), quote.breakdown.card_fee ?? 0, "card_fee"],
                 ] as const
               )
-                .filter(([k, v]) =>
-                  k === "Duration change" || k === "Flight fees" || k === ADDONS_COPY.co2Title
+                .filter(([, v, key]) =>
+                  ["duration_adjust", "flight_fees", "co2_offset", "card_fee"].includes(key)
                     ? Number(v || 0) !== 0
                     : true,
                 )
@@ -4461,6 +4636,13 @@ function flightLegLabel(
     legs[1].destination === legs[0].origin;
   if (!isMulti && legs.length === 1) return words.outbound;
   if (isRoundTrip) return i === 0 ? words.outbound : words.returnLeg;
+  const isFinalReturn =
+    i > 0 &&
+    i === legs.length - 1 &&
+    !!legs[0].origin &&
+    legs[i].destination === legs[0].origin &&
+    legs[i].origin !== legs[0].origin;
+  if (isMulti && isFinalReturn) return words.returnLeg;
   return `${words.flight} ${i + 1}`;
 }
 
@@ -4479,6 +4661,101 @@ function flightLegsProblem(
       return `Flight Leg ${i + 1} departs before Flight Leg ${i}.`;
   }
   return null;
+}
+
+// One journey — outbound, return or a multi-city leg — in the flight card's View Details
+// drawer. Every journey gets the same detail, including the per-flight Segment Breakdown.
+function JourneyDetails({
+  seg,
+  title,
+  returning,
+  fallback,
+}: {
+  seg?: Record<string, unknown>;
+  title: string;
+  returning?: boolean;
+  fallback: {
+    origin?: string;
+    destination?: string;
+    dep?: string | null;
+    arr?: string | null;
+    airline?: string;
+    flightNumber?: string;
+    duration?: string;
+    stops?: number;
+  };
+}) {
+  const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+  const subLegs = Array.isArray(seg?.legs) ? (seg?.legs as Array<Record<string, unknown>>) : [];
+  const origin = str(seg?.origin ?? seg?.origin_airport) || fallback.origin || "";
+  const destination = str(seg?.destination ?? seg?.destination_airport) || fallback.destination || "";
+  const dep = str(seg?.departure_dt ?? seg?.departure_time) || fallback.dep || "";
+  const arr = str(seg?.arrival_dt ?? seg?.arrival_time) || fallback.arr || "";
+  const carrier = str(seg?.marketing_carrier ?? seg?.airline) || fallback.airline || "";
+  const fltNum = str(seg?.flight_number) || fallback.flightNumber || "";
+  const operating = str(seg?.operating_carrier);
+  const duration = str(seg?.duration) || fallback.duration || "";
+  const rawStops = seg?.stops;
+  const stops =
+    typeof rawStops === "number"
+      ? rawStops
+      : typeof rawStops === "string" && rawStops.trim() !== ""
+        ? parseInt(rawStops, 10)
+        : subLegs.length
+          ? subLegs.length - 1
+          : fallback.stops;
+
+  return (
+    <div className="border border-[var(--ink)]/20 p-3 bg-white space-y-2">
+      <div className="font-bold uppercase tracking-wider text-[var(--ink)] flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5">
+          <Plane className={`w-4 h-4 text-[var(--coral)]${returning ? " rotate-180" : ""}`} aria-hidden />
+          {title} {origin && destination ? `· ${origin} → ${destination}` : ""}
+        </span>
+        {duration && <span className="text-[11px] text-[var(--ink)]/60 font-medium">Duration: {duration}</span>}
+      </div>
+
+      <div className="grid sm:grid-cols-2 gap-2 text-xs pt-1">
+        <div>
+          <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Departure</span>
+          <span className="font-semibold text-sm">{fmtDT(dep)}</span>
+          {origin && <span className="block text-[var(--ink)]/70">{origin}</span>}
+        </div>
+        <div>
+          <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Arrival</span>
+          <span className="font-semibold text-sm">{fmtDT(arr)}</span>
+          {destination && <span className="block text-[var(--ink)]/70">{destination}</span>}
+        </div>
+      </div>
+
+      <div className="pt-2 border-t border-[var(--ink)]/10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink)]/70">
+        {carrier && <span><strong>Airline:</strong> {carrier}</span>}
+        {fltNum && <span><strong>Flight Number:</strong> {fltNum}</span>}
+        {operating && operating !== carrier && <span><strong>Operated by:</strong> {operating}</span>}
+        {stops !== undefined && !isNaN(stops) && (
+          <span><strong>Stops:</strong> {stops === 0 ? "Non-stop direct" : `${stops} stop(s)`}</span>
+        )}
+      </div>
+
+      {subLegs.length > 0 && (
+        <div className="mt-2 pt-2 border-t border-[var(--ink)]/10 space-y-1">
+          <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--ink)]/60 block">Segment Breakdown:</span>
+          {subLegs.map((sub, sIdx) => {
+            const subCarrier = str(sub.marketing_carrier) || carrier;
+            const subOperating = str(sub.operating_carrier);
+            return (
+              <div key={sIdx} className="pl-2 border-l-2 border-[var(--coral)] text-[11px] py-0.5">
+                Segment {sIdx + 1}: {str(sub.origin)} ({fmtDT(str(sub.departure_dt ?? sub.departure_time))}) →{" "}
+                {str(sub.destination)} ({fmtDT(str(sub.arrival_dt ?? sub.arrival_time))}) · {subCarrier}{" "}
+                {str(sub.flight_number)}
+                {subOperating && subOperating !== subCarrier ? ` · operated by ${subOperating}` : ""}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function FlightCard({
@@ -4507,8 +4784,6 @@ function FlightCard({
   const isPremium = cabinNormalized === "Premium Economy";
 
   const segments = (f.segments as Array<Record<string, unknown>>) || [];
-  const outSegment = segments[0];
-  const retSegment = segments[1];
   const isMultiLeg = Boolean(
     isMultiCity || f.multi_destination || segments.length > 2 || (segments.length >= 2 && isMultiCity)
   );
@@ -4697,217 +4972,40 @@ function FlightCard({
       {/* Expanded Details Drawer */}
       {isExpanded && (
         <div className="p-4 bg-[var(--paper)] border-t-2 border-[var(--ink)]/20 text-xs space-y-3">
-          {isMultiLeg && segments.length > 0 ? (
-            segments.map((seg, idx) => {
-              const origin = String(seg.origin || seg.origin_airport || (idx === 0 ? f.origin : ""));
-              const destination = String(seg.destination || seg.destination_airport || (idx === 0 ? f.destination : ""));
-              const depTime = String(seg.departure_time || seg.departure_dt || (idx === 0 ? f.departure_time : ""));
-              const arrTime = String(seg.arrival_time || seg.arrival_dt || (idx === 0 ? f.arrival_time : ""));
-              const carrier = String(seg.marketing_carrier || seg.airline || f.airline || "");
-              const fltNum = String(seg.flight_number || (idx === 0 ? f.flight_number : ""));
-              const duration = String(seg.duration || (idx === 0 ? f.duration : ""));
-              const stops = typeof seg.stops === "number" ? seg.stops : typeof seg.stops === "string" ? parseInt(seg.stops, 10) : (idx === 0 ? f.stops : undefined);
-              const subLegs = Array.isArray(seg.legs) ? (seg.legs as Array<Record<string, unknown>>) : [];
-
+          {(segments.length ? segments : f.return_departure_time ? [undefined, undefined] : [undefined]).map(
+            (seg, idx) => {
+              const isReturn = !isMultiLeg && idx === 1;
               return (
-                <div key={idx} className="border border-[var(--ink)]/20 p-3 bg-white space-y-2">
-                  <div className="font-bold uppercase tracking-wider text-[var(--ink)] flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Plane className="w-4 h-4 text-[var(--coral)]" aria-hidden />
-                      Leg {idx + 1} {origin && destination ? `· ${origin} → ${destination}` : ""}
-                    </span>
-                    {duration && (
-                      <span className="text-[11px] text-[var(--ink)]/60 font-medium">
-                        Duration: {duration}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid sm:grid-cols-2 gap-2 text-xs pt-1">
-                    <div>
-                      <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Departure</span>
-                      <span className="font-semibold text-sm">{fmtDT(depTime)}</span>
-                      {origin && <span className="block text-[var(--ink)]/70">{origin}</span>}
-                    </div>
-                    <div>
-                      <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Arrival</span>
-                      <span className="font-semibold text-sm">{fmtDT(arrTime)}</span>
-                      {destination && <span className="block text-[var(--ink)]/70">{destination}</span>}
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-[var(--ink)]/10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink)]/70">
-                    <span><strong>Airline:</strong> {carrier}</span>
-                    {fltNum && <span><strong>Flight Number:</strong> {fltNum}</span>}
-                    {stops !== undefined && !isNaN(stops) && (
-                      <span><strong>Stops:</strong> {stops === 0 ? "Non-stop direct" : `${stops} stop(s)`}</span>
-                    )}
-                  </div>
-
-                  {subLegs.length > 1 && (
-                    <div className="mt-2 pt-2 border-t border-[var(--ink)]/10 space-y-1">
-                      <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--ink)]/60 block">Segment Breakdown:</span>
-                      {subLegs.map((sub, sIdx) => (
-                        <div key={sIdx} className="pl-2 border-l-2 border-[var(--coral)] text-[11px] py-0.5">
-                          Leg .: {String(sub.origin || "")} ({fmtDT(String(sub.departure_dt || sub.departure_time || ""))}) → {String(sub.destination || "")} ({fmtDT(String(sub.arrival_dt || sub.arrival_time || ""))}) · {String(sub.marketing_carrier || carrier)} {String(sub.flight_number || "")}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <JourneyDetails
+                  key={idx}
+                  seg={seg}
+                  returning={isReturn}
+                  title={isMultiLeg ? `Leg ${idx + 1}` : isReturn ? "Return Journey" : "Outbound Journey"}
+                  fallback={
+                    idx === 0
+                      ? {
+                          origin: f.origin,
+                          destination: f.destination,
+                          dep: f.departure_time,
+                          arr: f.arrival_time,
+                          airline: f.airline,
+                          flightNumber: f.flight_number,
+                          duration: f.duration,
+                          stops: f.stops,
+                        }
+                      : isReturn
+                        ? {
+                            origin: f.destination,
+                            destination: f.origin,
+                            dep: f.return_departure_time,
+                            arr: f.return_arrival_time,
+                            airline: f.airline,
+                          }
+                        : { airline: f.airline }
+                  }
+                />
               );
-            })
-          ) : (
-            <>
-              {isMultiLeg && segments.length > 0 ? (
-            segments.map((seg, idx) => {
-              const origin = String(seg.origin || seg.origin_airport || (idx === 0 ? f.origin : ""));
-              const destination = String(seg.destination || seg.destination_airport || (idx === 0 ? f.destination : ""));
-              const depTime = String(seg.departure_time || seg.departure_dt || (idx === 0 ? f.departure_time : ""));
-              const arrTime = String(seg.arrival_time || seg.arrival_dt || (idx === 0 ? f.arrival_time : ""));
-              const carrier = String(seg.marketing_carrier || seg.airline || f.airline || "");
-              const fltNum = String(seg.flight_number || (idx === 0 ? f.flight_number : ""));
-              const duration = String(seg.duration || (idx === 0 ? f.duration : ""));
-              const stops = typeof seg.stops === "number" ? seg.stops : typeof seg.stops === "string" ? parseInt(seg.stops, 10) : (idx === 0 ? f.stops : undefined);
-              const subLegs = Array.isArray(seg.legs) ? (seg.legs as Array<Record<string, unknown>>) : [];
-
-              return (
-                <div key={idx} className="border border-[var(--ink)]/20 p-3 bg-white space-y-2">
-                  <div className="font-bold uppercase tracking-wider text-[var(--ink)] flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <Plane className="w-4 h-4 text-[var(--coral)]" aria-hidden />
-                      Leg {idx + 1} {origin && destination ? `· ${origin} → ${destination}` : ""}
-                    </span>
-                    {duration && (
-                      <span className="text-[11px] text-[var(--ink)]/60 font-medium">
-                        Duration: {duration}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid sm:grid-cols-2 gap-2 text-xs pt-1">
-                    <div>
-                      <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Departure</span>
-                      <span className="font-semibold text-sm">{fmtDT(depTime)}</span>
-                      {origin && <span className="block text-[var(--ink)]/70">{origin}</span>}
-                    </div>
-                    <div>
-                      <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Arrival</span>
-                      <span className="font-semibold text-sm">{fmtDT(arrTime)}</span>
-                      {destination && <span className="block text-[var(--ink)]/70">{destination}</span>}
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-[var(--ink)]/10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink)]/70">
-                    <span><strong>Airline:</strong> {carrier}</span>
-                    {fltNum && <span><strong>Flight Number:</strong> {fltNum}</span>}
-                    {stops !== undefined && !isNaN(stops) && (
-                      <span><strong>Stops:</strong> {stops === 0 ? "Non-stop direct" : `${stops} stop(s)`}</span>
-                    )}
-                  </div>
-
-                  {subLegs.length > 1 && (
-                    <div className="mt-2 pt-2 border-t border-[var(--ink)]/10 space-y-1">
-                      <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--ink)]/60 block">Segment Breakdown:</span>
-                      {subLegs.map((sub, sIdx) => (
-                        <div key={sIdx} className="pl-2 border-l-2 border-[var(--coral)] text-[11px] py-0.5">
-                          Leg {idx + 1}.{sIdx + 1}: {String(sub.origin || "")} ({fmtDT(String(sub.departure_dt || sub.departure_time || ""))}) → {String(sub.destination || "")} ({fmtDT(String(sub.arrival_dt || sub.arrival_time || ""))}) · {String(sub.marketing_carrier || carrier)} {String(sub.flight_number || "")}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          ) : (
-            <>
-              {/* Outbound leg details */}
-          <div className="border border-[var(--ink)]/20 p-3 bg-white space-y-2">
-            <div className="font-bold uppercase tracking-wider text-[var(--ink)] flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <Plane className="w-4 h-4 text-[var(--coral)]" aria-hidden />
-                Outbound Journey {f.origin && f.destination ? `· ${f.origin} → ${f.destination}` : ""}
-              </span>
-              <span className="text-[11px] text-[var(--ink)]/60 font-medium">
-                {f.duration ? `Duration: ${f.duration}` : ""}
-              </span>
-            </div>
-
-            <div className="grid sm:grid-cols-2 gap-2 text-xs pt-1">
-              <div>
-                <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Departure</span>
-                <span className="font-semibold text-sm">{fmtDT(f.departure_time)}</span>
-                {f.origin && <span className="block text-[var(--ink)]/70">{f.origin}</span>}
-              </div>
-              <div>
-                <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Arrival</span>
-                <span className="font-semibold text-sm">{fmtDT(f.arrival_time)}</span>
-                {f.destination && <span className="block text-[var(--ink)]/70">{f.destination}</span>}
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-[var(--ink)]/10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink)]/70">
-              <span><strong>Airline:</strong> {f.airline}</span>
-              {f.flight_number && <span><strong>Flight Number:</strong> {f.flight_number}</span>}
-              {outSegment?.operating_carrier && outSegment.operating_carrier !== f.airline && (
-                <span><strong>Operated by:</strong> {String(outSegment.operating_carrier)}</span>
-              )}
-              <span><strong>Stops:</strong> {typeof f.stops === "number" && f.stops === 0 ? "Non-stop direct" : `${f.stops} stop(s)`}</span>
-            </div>
-
-            {/* If sub-legs exist */}
-            {Array.isArray(outSegment?.legs) && (outSegment.legs as Array<Record<string, unknown>>).length > 1 && (
-              <div className="mt-2 pt-2 border-t border-[var(--ink)]/10 space-y-1">
-                <span className="font-bold text-[10px] uppercase tracking-wider text-[var(--ink)]/60 block">Segment Breakdown:</span>
-                {(outSegment.legs as Array<Record<string, unknown>>).map((leg, idx) => (
-                  <div key={idx} className="pl-2 border-l-2 border-[var(--coral)] text-[11px] py-0.5">
-                    Leg {idx + 1}: {String(leg.origin || "")} ({fmtDT(String(leg.departure_dt || ""))}) → {String(leg.destination || "")} ({fmtDT(String(leg.arrival_dt || ""))}) · {String(leg.marketing_carrier || "")} {String(leg.flight_number || "")}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Return leg details */}
-          {f.return_departure_time && (
-            <div className="border border-[var(--ink)]/20 p-3 bg-white space-y-2">
-              <div className="font-bold uppercase tracking-wider text-[var(--ink)] flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <Plane className="w-4 h-4 text-[var(--coral)] rotate-180" aria-hidden />
-                  Return Journey {f.destination && f.origin ? `· ${f.destination} → ${f.origin}` : ""}
-                </span>
-                {retSegment?.duration && (
-                  <span className="text-[11px] text-[var(--ink)]/60 font-medium">
-                    Duration: {String(retSegment.duration)}
-                  </span>
-                )}
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-2 text-xs pt-1">
-                <div>
-                  <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Return Departure</span>
-                  <span className="font-semibold text-sm">{fmtDT(f.return_departure_time)}</span>
-                  {f.destination && <span className="block text-[var(--ink)]/70">{f.destination}</span>}
-                </div>
-                <div>
-                  <span className="text-[var(--ink)]/50 block text-[10px] uppercase font-bold">Return Arrival</span>
-                  <span className="font-semibold text-sm">{fmtDT(f.return_arrival_time)}</span>
-                  {f.origin && <span className="block text-[var(--ink)]/70">{f.origin}</span>}
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-[var(--ink)]/10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink)]/70">
-                <span><strong>Airline:</strong> {String(retSegment?.marketing_carrier || f.airline)}</span>
-                {retSegment?.flight_number && <span><strong>Flight Number:</strong> {String(retSegment.flight_number)}</span>}
-                {retSegment?.operating_carrier && retSegment.operating_carrier !== (retSegment.marketing_carrier || f.airline) && (
-                  <span><strong>Operated by:</strong> {String(retSegment.operating_carrier)}</span>
-                )}
-              </div>
-            </div>
-          )}
-            </>
-          )}
-            </>
+            },
           )}
 
           {/* Seat Map & Availability Grid (BookMyShow style) */}
@@ -5147,11 +5245,8 @@ function FlightTicketModal({
   const legs = flightLegs(selectedFlight);
   const isMultiLeg = legs.length > 2 || (legs.length === 2 && legs[1].origin !== legs[0].destination);
   const flightPrice = quote?.breakdown?.flights ?? Number(selectedFlight?.total_price ?? selectedFlight?.price ?? 0);
-  // The quote's flight_fees already combine the service fee and the card commission.
+  // Flight Service Fee (per passenger). The card fee is charged on the whole booking, not the flight.
   const flightFeesTotal = quote?.breakdown?.flight_fees ?? 0;
-  const cardFeePercent = trip.flight_card_fee_percent ?? 2.5;
-  const cardFee = Math.round(flightPrice * cardFeePercent) / 100;
-  const serviceFee = Math.max(0, Math.round((flightFeesTotal - cardFee) * 100) / 100);
   const totalFlightPaid = Math.round((flightPrice + flightFeesTotal) * 100) / 100;
 
   const t = {
@@ -5399,18 +5494,10 @@ function FlightTicketModal({
                 <span className="font-bold">{money(flightPrice, currency)}</span>
               </div>
               {flightFeesTotal > 0 && (
-                <>
-                  <div className="flex justify-between">
-                    <span>{t.serviceFee}</span>
-                    <span className="font-bold">{money(serviceFee, currency)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>
-                      {t.cardFee} ({cardFeePercent}%)
-                    </span>
-                    <span className="font-bold">{money(flightFeesTotal - serviceFee, currency)}</span>
-                  </div>
-                </>
+                <div className="flex justify-between">
+                  <span>{t.serviceFee}</span>
+                  <span className="font-bold">{money(flightFeesTotal, currency)}</span>
+                </div>
               )}
               <div className="flex justify-between text-sm font-bold border-t-2 border-[var(--ink)] pt-2 text-[#185983]">
                 <span>{t.totalPaid}</span>
