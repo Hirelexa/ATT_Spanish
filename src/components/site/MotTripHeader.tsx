@@ -1,4 +1,4 @@
-import { Calendar, Users, DollarSign, Clock, MapPin, Activity } from "lucide-react";
+import { Calendar, Users, Tag, Clock, MapPin, Activity } from "lucide-react";
 
 export interface MotTripHeaderProps {
   minDays?: number;
@@ -67,7 +67,7 @@ export function MotTripHeader({
 
         <div className="bg-[oklch(0.97_0.008_235)] p-3 rounded-md border border-[var(--ink)]/20 flex flex-col justify-center">
           <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--ink)]/60 uppercase">
-            <DollarSign className="w-3.5 h-3.5 text-[var(--coral)]" />
+            <Tag className="w-3.5 h-3.5 text-[var(--coral)]" />
             <span>Desde</span>
           </div>
           <span className="text-sm md:text-base font-extrabold text-[var(--ink)] mt-1 uppercase">
