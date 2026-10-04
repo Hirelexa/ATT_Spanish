@@ -80,6 +80,9 @@ type PublicTourListItem = {
   month?: string | null;
   departureDate?: string | null;
   returnDate?: string | null;
+  originalPrice?: string | null;
+  discountCode?: string | null;
+  discountInfo?: string | null;
 };
 
 type PublicTourProgramDay = { date: string; title: string; body: string; images?: string[] };
@@ -669,6 +672,31 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
   // Catalog trips stay offered on request even after a past edition, so they're never "Completed".
   const isCatalog = CATALOG_TRIP_SLUGS.has(item.slug);
 
+  const extractedOriginalPrice =
+    item.originalPrice ??
+    metaValue(item.meta, "Original Price") ??
+    metaValue(item.meta, "OriginalPrice") ??
+    metaValue(item.meta, "Regular Price") ??
+    staticMatch?.originalPrice ??
+    undefined;
+
+  const extractedDiscountCode =
+    item.discountCode ??
+    metaValue(item.meta, "Discount Code") ??
+    metaValue(item.meta, "DiscountCode") ??
+    metaValue(item.meta, "Promo Code") ??
+    metaValue(item.meta, "Coupon") ??
+    staticMatch?.discountCode ??
+    undefined;
+
+  const extractedDiscountInfo =
+    item.discountInfo ??
+    metaValue(item.meta, "Discount Info") ??
+    metaValue(item.meta, "DiscountInfo") ??
+    metaValue(item.meta, "Discount") ??
+    staticMatch?.discountInfo ??
+    undefined;
+
   return {
     slug: item.slug,
     mapCategoryOverride: isCatalog ? "catalog" : undefined,
@@ -681,6 +709,9 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
     departureDate: isNiemeyerOrBrazil ? undefined : departureDate,
     returnDate: isNiemeyerOrBrazil ? undefined : returnDate,
     price: finalPrice,
+    originalPrice: isNiemeyerOrBrazil ? undefined : extractedOriginalPrice,
+    discountCode: isNiemeyerOrBrazil ? undefined : extractedDiscountCode,
+    discountInfo: isNiemeyerOrBrazil ? undefined : extractedDiscountInfo,
     status: isNiemeyerOrBrazil
       ? (lang === "es" ? "Fechas a petición" : lang === "fr" ? "Sur demande" : "Dates on request")
       : isCatalog && status === "Completed"
@@ -708,6 +739,36 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
     estimatedNextDate: isNiemeyerOrBrazil ? null : (item.estimatedNextDate ?? null),
     bookingCtaLabel: normalizeBookingCtaLabel(item.bookingCtaLabel),
   };
+}
+
+export function formatPriceWithSymbolAfter(priceStr?: string | null): string {
+  if (!priceStr || !priceStr.trim()) return "—";
+  const trimmed = priceStr.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower.includes("request") || lower.includes("petición") || lower.includes("demande")) {
+    return trimmed;
+  }
+
+  // If currency symbol is already after amount (e.g. "2,650 €", "2.650 €", "2650 $", "2,650 EUR")
+  if (/^([0-9.,\s]+)\s*([€$£\u20AC\u0024\u00A3]|EUR|USD|GBP|CHF|AUD|CAD)$/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  // Match currency prefix like "€ 2,650", "€2,650", "$ 1,800", "EUR 2,650"
+  const prefixMatch = trimmed.match(/^([€$£\u20AC\u0024\u00A3]|EUR|USD|GBP|CHF|AUD|CAD)\s*([0-9.,\s]+)$/i);
+  if (prefixMatch) {
+    const symbol = prefixMatch[1].trim();
+    const amount = prefixMatch[2].trim();
+    return `${amount} ${symbol}`;
+  }
+
+  // General fallback: replace prefix symbol if present in string
+  const generalPrefix = trimmed.match(/^([^\d\s]+)\s*([0-9.,\s]+)$/);
+  if (generalPrefix && !generalPrefix[1].match(/[0-9]/)) {
+    return `${generalPrefix[2].trim()} ${generalPrefix[1].trim()}`;
+  }
+
+  return trimmed;
 }
 
 import { cleanRawMarkup, cleanPriceZeros } from "@/lib/sanitizeProgramText";
@@ -952,6 +1013,16 @@ export const CATALOG_TRIP_SLUGS: ReadonlySet<string> = new Set(
   CATALOG_TRIPS_BY_REGION.flatMap((g) => g.slugs),
 );
 
+export const CATALOG_SLUG_TO_REGION: ReadonlyMap<string, string> = new Map(
+  CATALOG_TRIPS_BY_REGION.flatMap((g) => g.slugs.map((slug) => [slug, g.region] as const)),
+);
+
+export function isCatalogTrip(trip: { slug?: string; mapCategoryOverride?: string | null }): boolean {
+  if (trip.mapCategoryOverride === "catalog") return true;
+  if (trip.slug && CATALOG_TRIP_SLUGS.has(trip.slug)) return true;
+  return false;
+}
+
 // Catalog entries that exist only as a destination record (no tour row) — e.g. the
 // on-request "Finland: Alvar Aalto" listing, distinct from the dated Aalto tour
 // (architecture-trip-to-helsinki-alvar-aalto), which stays an Open trip.
@@ -1019,30 +1090,246 @@ export const DEFAULT_MOT_TRIPS: MotTripListItem[] = [
   {
     id: "mot-southern-france",
     slug: "southern-france",
-    title: "Southern France — Marseille to Firminy",
-    destination: "Marseille, Firminy & Ronchamp",
+    title: "Sur de Francia — De Marsella a Firminy",
+    destination: "Marsella, Firminy y Ronchamp",
     status: "active",
     currency: "EUR",
     starting_price: 1490,
     min_days: 4,
     hero_image:
       "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
+    gallery: [
+      "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
+      "https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=1200&q=80",
+    ],
   },
   {
     id: "mot-lyon-and-basel",
     slug: "lyon-and-basel",
-    title: "Lyon & Basel — Le Corbusier and the Rhine",
-    destination: "Lyon, La Tourette & Basel",
+    title: "Lión y Basilea — Le Corbusier y el Rin",
+    destination: "Lión, La Tourette y Basilea",
     status: "active",
     currency: "EUR",
     starting_price: 1850,
     min_days: 5,
     hero_image:
       "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
+    gallery: [
+      "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1200&q=80",
+    ],
+  },
+  {
+    id: "mot-barcelona-and-catalonia",
+    slug: "barcelona-and-catalonia",
+    title: "Barcelona y Cataluña — Del Modernismo a lo Contemporáneo",
+    destination: "Barcelona, Gerona y Reus",
+    status: "active",
+    currency: "EUR",
+    starting_price: 1350,
+    min_days: 4,
+    hero_image:
+      "https://images.unsplash.com/photo-1583422409516-2895a77efded?auto=format&fit=crop&w=1200&q=80",
+    gallery: [
+      "https://images.unsplash.com/photo-1583422409516-2895a77efded?auto=format&fit=crop&w=1200&q=80",
+    ],
+  },
+  {
+    id: "mot-japan-tokyo-kyoto",
+    slug: "japan-tokyo-kyoto",
+    title: "Japón — Arquitectura de Tokio, Kioto y Naoshima",
+    destination: "Tokio, Kioto y Naoshima",
+    status: "active",
+    currency: "EUR",
+    starting_price: 2450,
+    min_days: 7,
+    hero_image:
+      "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=1200&q=80",
+    gallery: [
+      "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=1200&q=80",
+    ],
   },
 ];
 
 export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
+  "barcelona-and-catalonia": {
+    id: "mot-barcelona-and-catalonia",
+    slug: "barcelona-and-catalonia",
+    title: "Barcelona y Cataluña — Del Modernismo a lo Contemporáneo",
+    destination: "Barcelona, Gerona y Reus",
+    country: "España",
+    summary:
+      "Sumérgete en la obra maestra de Antoni Gaudí la Sagrada Familia, el modernismo catalán y la arquitectura contemporánea de clase mundial en Barcelona.",
+    hero_image:
+      "https://images.unsplash.com/photo-1583422409516-2895a77efded?auto=format&fit=crop&w=1200&q=80",
+    gallery: [
+      "https://images.unsplash.com/photo-1583422409516-2895a77efded?auto=format&fit=crop&w=1200&q=80",
+    ],
+    currency: "EUR",
+    min_days: 4,
+    starting_price: 1350,
+    season_months: ["Mar", "Abr", "May", "Jun", "Jul", "Sep", "Oct", "Nov"],
+    start_weekdays: ["Mar", "Vie"],
+    booking_lead_days: 14,
+    min_pax: 2,
+    max_pax: 16,
+    activity_level: "Moderado",
+    city_nights: [
+      { city: "Barcelona", nights: 3 },
+      { city: "Gerona", nights: 1 },
+    ],
+    deposit_per_person: 300,
+    pre_night_price_per_person: 160,
+    booking_conditions: ["Cancelación flexible hasta 30 días antes de la salida."],
+    cancellation_terms: ["Reembolso completo excepto depósito hasta 30 días antes de la fecha de inicio."],
+    packages: [
+      {
+        id: "pkg-std",
+        name: "Paquete Estándar",
+        description: "Hotel boutique de 4 estrellas y acceso prioritario a la Sagrada Familia",
+        price: 1350,
+      },
+    ],
+    addons: [],
+    itinerary: [
+      {
+        id: "day-1",
+        day_number: 1,
+        title: "Llegada a Barcelona y Barrio Gótico",
+        body: "Registro en el hotel y paseo guiado de orientación por la arquitectura histórica de Barcelona.",
+      },
+      {
+        id: "day-2",
+        day_number: 2,
+        title: "Obras Maestras de Gaudí y Eixample",
+        body: "Recorrido arquitectónico exclusivo por la Sagrada Familia, Casa Batlló y Park Güell.",
+      },
+      {
+        id: "day-3",
+        day_number: 3,
+        title: "Pabellón Mies van der Rohe y Montjuïc",
+        body: "Visita privada al Pabellón de Barcelona y al plan director del Anillo Olímpico.",
+      },
+      {
+        id: "day-4",
+        day_number: 4,
+        title: "Casco Antiguo de Gerona y Regreso",
+        body: "Excursión al barrio medieval de Gerona y sus intervenciones contemporáneas.",
+      },
+    ],
+    highlights: [
+      {
+        id: "h-1",
+        sort_order: 1,
+        title: "Sagrada Familia y Casa Batlló",
+        description: "Monumentos arquitectónicos modernistas icónicos de Antoni Gaudí.",
+      },
+      {
+        id: "h-2",
+        sort_order: 2,
+        title: "Pabellón de Barcelona de Mies van der Rohe",
+        description: "Un icono fundamental de la arquitectura moderna del siglo XX.",
+      },
+    ],
+  },
+  "japan-tokyo-kyoto": {
+    id: "mot-japan-tokyo-kyoto",
+    slug: "japan-tokyo-kyoto",
+    title: "Japón — Arquitectura de Tokio, Kioto y Naoshima",
+    destination: "Tokio, Kioto y Naoshima",
+    country: "Japón",
+    summary:
+      "Experimenta el contraste arquitectónico japonés: rascacielos vanguardistas en Tokio, santuarios de madera tradicionales en Kioto y la isla del arte de Naoshima por Tadao Ando.",
+    hero_image:
+      "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=1200&q=80",
+    gallery: [
+      "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=1200&q=80",
+    ],
+    currency: "EUR",
+    min_days: 7,
+    starting_price: 2450,
+    season_months: ["Mar", "Abr", "May", "Sep", "Oct", "Nov"],
+    start_weekdays: ["Lun", "Jue"],
+    booking_lead_days: 21,
+    min_pax: 2,
+    max_pax: 16,
+    activity_level: "Moderado",
+    city_nights: [
+      { city: "Tokio", nights: 3 },
+      { city: "Kioto", nights: 2 },
+      { city: "Naoshima", nights: 2 },
+    ],
+    deposit_per_person: 500,
+    pre_night_price_per_person: 220,
+    booking_conditions: ["Cancelación flexible hasta 30 días antes de la salida."],
+    cancellation_terms: ["Reembolso completo excepto depósito hasta 30 días antes de la fecha de inicio."],
+    packages: [
+      {
+        id: "pkg-std",
+        name: "Paquete Estándar",
+        description: "Hoteles de 4 estrellas, pase de tren bala y billetes de ferry a la isla del arte",
+        price: 2450,
+      },
+    ],
+    addons: [],
+    itinerary: [
+      {
+        id: "day-1",
+        day_number: 1,
+        title: "Llegada a Tokio y Tour Ginza/Omotesando",
+        body: "Registro y recorrido guiado por edificios emblemáticos de SANAA, Herzog & de Meuron y Toyo Ito.",
+      },
+      {
+        id: "day-2",
+        day_number: 2,
+        title: "Yoyogi y Tokio Moderno",
+        body: "Gimnasios olímpicos de Kenzo Tange y Museo Nacional de Arte Occidental por Le Corbusier.",
+      },
+      {
+        id: "day-3",
+        day_number: 3,
+        title: "Shinkansen a Kioto y Arquitectura de Templos",
+        body: "Tren de alta velocidad a Kioto; visita a la Villa Imperial Katsura y Kinkaku-ji.",
+      },
+      {
+        id: "day-4",
+        day_number: 4,
+        title: "Kioto Contemporáneo y Tradición de Carpintería",
+        body: "Explora la Estación de Kioto por Hiroshi Hara y la carpintería tradicional machiya.",
+      },
+      {
+        id: "day-5",
+        day_number: 5,
+        title: "Isla del Arte de Naoshima y Museo Chichu",
+        body: "Ferry a Naoshima; día completo explorando el museo subterráneo de Tadao Ando y Benesse House.",
+      },
+      {
+        id: "day-6",
+        day_number: 6,
+        title: "Museo de Arte de Teshima y Museo Lee Ufan",
+        body: "Excursión a la estructura de gota de agua de hormigón del Museo de Arte de Teshima por Ryue Nishizawa.",
+      },
+      {
+        id: "day-7",
+        day_number: 7,
+        title: "Traslado de Regreso y Salida",
+        body: "Traslado al aeropuerto de Osaka/Tokio para el vuelo internacional de regreso.",
+      },
+    ],
+    highlights: [
+      {
+        id: "h-1",
+        sort_order: 1,
+        title: "Islas del Arte de Naoshima y Teshima",
+        description: "La arquitectura de museos subterráneos de Tadao Ando y Ryue Nishizawa.",
+      },
+      {
+        id: "h-2",
+        sort_order: 2,
+        title: "Avenida Arquitectónica de Omotesando",
+        description: "Obras maestras arquitectónicas emblemáticas de ganadores del Premio Pritzker en Tokio.",
+      },
+    ],
+  },
   "southern-france": {
     id: "mot-southern-france",
     slug: "southern-france",
@@ -1968,6 +2255,7 @@ export interface MotQuotePayload {
   selected_package_id?: string;
   duration_adjust_nights?: number;
   payment_plan?: "full" | "deposit";
+  payment_method?: string;
   discount_code?: string;
   promotion_password?: string;
   /** Optional voluntary "Save Carbon CO2" contribution in the trip currency (1–10,000). */
@@ -2464,6 +2752,8 @@ export type InquiryPayload = {
   message: string;
   language: string;
   subscribeNewsletter?: boolean;
+  // reCAPTCHA v2 token from forms that show the widget; verified by trip-service.
+  recaptchaToken?: string;
 };
 
 async function syncBrevoSubscriber(email: string, firstName?: string, lastName?: string) {
