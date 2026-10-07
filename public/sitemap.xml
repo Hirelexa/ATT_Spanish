@@ -22,6 +22,9 @@
     <loc>https://artchitectours-grid-journey.vercel.app/trips/next-departures</loc>
   </url>
   <url>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/spain</loc>
+  </url>
+  <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/architecture-trip-to-japan-tradition-contemporary-copy</loc>
   </url>
   <url>
@@ -34,16 +37,19 @@
     <loc>https://artchitectours-grid-journey.vercel.app/trips/ancient-indian-architecture-chandigarh-le-corbusier</loc>
   </url>
   <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito</loc>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/chinese-architecture</loc>
   </url>
   <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/chinese-architecture</loc>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/dubai-abu-dhabi-architecture-buildings</loc>
   </url>
   <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/peru-architecture</loc>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/mexican-architecture-luis-barragan</loc>
+  </url>
+  <url>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/new-york-architecture</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/chile-architecture-landscape</loc>
@@ -52,13 +58,13 @@
     <loc>https://artchitectours-grid-journey.vercel.app/trips/brazilian-architecture-niemeyer</loc>
   </url>
   <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/new-york-architecture</loc>
-  </url>
-  <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/mexican-architecture-luis-barragan</loc>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/peru-architecture</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/greek-architecture</loc>
+  </url>
+  <url>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/italian-architecture</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/spanish-architecture-catalan-modernism</loc>
@@ -70,22 +76,22 @@
     <loc>https://artchitectours-grid-journey.vercel.app/trips/cultural-activities</loc>
   </url>
   <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/italian-architecture</loc>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/dutch-architecture</loc>
+  </url>
+  <url>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/french-architecture-firminy-le-corbusier-jean-nouvel</loc>
+  </url>
+  <url>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/german-architecture-mies-van-der-rohe-bauhaus</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/architecture-of-france</loc>
-  </url>
-  <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/dutch-architecture</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/contemporary-architecture-london-olympics</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/glasgow</loc>
-  </url>
-  <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/german-architecture-mies-van-der-rohe-bauhaus</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/switzerland-architecture-peter-zumthor</loc>
@@ -97,19 +103,13 @@
     <loc>https://artchitectours-grid-journey.vercel.app/trips/basel-architecture-ronchamp-le-corbusier</loc>
   </url>
   <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/french-architecture-firminy-le-corbusier-jean-nouvel</loc>
-  </url>
-  <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/architectural-trip-to-brazil</loc>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/architecture-trip-to-chicago</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/architecture-trip-to-oslo-norway</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/trip-architecture-south-of-france</loc>
-  </url>
-  <url>
-    <loc>https://artchitectours-grid-journey.vercel.app/trips/architecture-trip-to-chicago</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/milan-salone-del-mobile</loc>
@@ -149,6 +149,9 @@
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/venice-biennale-architecture-2025</loc>
+  </url>
+  <url>
+    <loc>https://artchitectours-grid-journey.vercel.app/trips/architectural-trip-to-brazil</loc>
   </url>
   <url>
     <loc>https://artchitectours-grid-journey.vercel.app/trips/workshop-for-architectours-in-venice-2023</loc>
