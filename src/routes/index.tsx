@@ -8,7 +8,7 @@ import { BuildYourTripSection } from "@/components/site/BuildYourTripSection";
 import { FaqSection } from "@/components/site/FaqSection";
 import { HomeChatbot } from "@/components/site/HomeChatbot";
 import { MapHighlightProvider } from "@/components/site/MapHighlightContext";
-import { fetchTrips, fetchMapTrips, fetchCmsPage, getCmsSection, parseHeroMedia } from "@/lib/api";
+import { fetchTrips, fetchMapTrips, fetchMotTrips, fetchCmsPage, getCmsSection, parseHeroMedia } from "@/lib/api";
 import { usePageZoom } from "@/lib/usePageZoom";
 
 const HERO_FALLBACK_TITLE =
@@ -16,12 +16,13 @@ const HERO_FALLBACK_TITLE =
 
 export const Route = createFileRoute("/")({
   loader: async () => {
-    const [trips, mapTrips, cmsPage] = await Promise.all([
+    const [trips, mapTrips, cmsPage, motTrips] = await Promise.all([
       fetchTrips(),
       fetchMapTrips(),
       fetchCmsPage("home"),
+      fetchMotTrips(),
     ]);
-    return { trips, mapTrips, cmsPage };
+    return { trips, mapTrips, cmsPage, motTrips };
   },
   head: () => ({
     meta: [
@@ -43,7 +44,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const { trips, mapTrips, cmsPage } = Route.useLoaderData();
+  const { trips, mapTrips, cmsPage, motTrips } = Route.useLoaderData();
   usePageZoom();
   const heroSection = getCmsSection(cmsPage, "hero");
   const heroTitle = heroSection?.title || HERO_FALLBACK_TITLE;
@@ -55,6 +56,20 @@ function Index() {
   const proposed = getCmsSection(cmsPage, "proposed_trips");
   const buildYourTrip = getCmsSection(cmsPage, "build_your_trip");
   const buildYourTripCta = getCmsSection(cmsPage, "build_your_trip_cta");
+  const customizeYourTrip = getCmsSection(cmsPage, "customize_your_trip");
+  const faqSection = getCmsSection(cmsPage, "faq");
+
+  const faqCopy = faqSection
+    ? {
+        eyebrow: faqSection.subtitle ?? undefined,
+        heading: faqSection.title ?? undefined,
+        intro: faqSection.body ?? undefined,
+        faqs: faqSection.items
+          ?.filter((i) => i.title && i.body)
+          .map((i) => ({ question: i.title!, answer: i.body! })),
+      }
+    : undefined;
+
   return (
     <PageFrame navCollapsible={false}>
       <section className="relative w-full flex-1 min-h-[560px] sm:min-h-[640px] lg:min-h-[720px] overflow-hidden border-b border-[var(--ink)]">
@@ -118,14 +133,31 @@ function Index() {
           scheduledTrips={mapTrips}
           afterScheduled={
             <BuildYourTripSection
+              trips={motTrips}
               copy={{
                 heading: buildYourTrip?.title ?? undefined,
                 subtitle: buildYourTrip?.subtitle ?? undefined,
                 intro: buildYourTrip?.body ?? undefined,
                 steps: buildYourTrip?.items
-                  ?.filter((i) => i.title)
+                  ?.filter((i) => i.title && i.body)
                   .map((i) => ({ title: i.title ?? "", body: i.body ?? "" })),
                 cta: buildYourTripCta?.title ?? undefined,
+                ctaLinkUrl: buildYourTripCta?.linkUrl ?? buildYourTrip?.linkUrl ?? undefined,
+                ctaContentBelow: buildYourTripCta?.body ?? undefined,
+                customizeHeading: customizeYourTrip?.title ?? undefined,
+                customizeSubtitle: customizeYourTrip?.subtitle ?? undefined,
+                customizeIntro: customizeYourTrip?.body ?? undefined,
+                customizeItems: customizeYourTrip?.items?.length
+                  ? customizeYourTrip.items
+                      ?.filter((i) => i.title)
+                      .map((i) => ({
+                        title: i.title ?? "",
+                        subtitle: i.subtitle ?? undefined,
+                        body: i.body ?? undefined,
+                        linkUrl: i.linkUrl ?? undefined,
+                        imageUrl: i.imageUrl ?? undefined,
+                      }))
+                  : undefined,
               }}
             />
           }
@@ -141,7 +173,7 @@ function Index() {
           }}
         />
       </MapHighlightProvider>
-      <FaqSection />
+      <FaqSection copy={faqCopy} />
       <HomeChatbot trips={trips} />
     </PageFrame>
   );

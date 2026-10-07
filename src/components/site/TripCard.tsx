@@ -102,6 +102,9 @@ export type Trip = {
   // "catalog" so they render as blue dots; routing still uses the slug (see
   // MapSection.isMotMapTrip), so the pin still links to the MYO page.
   mapCategoryOverride?: "open" | "completed" | "catalog" | "customize";
+  originalPrice?: string | null;
+  discountCode?: string | null;
+  discountInfo?: string | null;
 };
 
 // Trips with no confirmed price yet are still "Open" internally, but the badge should
@@ -109,13 +112,13 @@ export type Trip = {
 export function getTripStatusLabel(
   trip: Pick<Trip, "status" | "price"> & Partial<Pick<Trip, "mapCategoryOverride">>,
 ): string {
-  if (trip.mapCategoryOverride === "catalog") return "Viaje de Catálogo";
+  if (trip.mapCategoryOverride === "catalog") return "Otros Viajes";
   if ((trip.status ?? "Open") === "Open" && (!trip.price || trip.price.trim().toLowerCase() === "on request")) {
     return "Bajo Petición";
   }
-  if (trip.status === "Completed") return "Completado";
+  if (trip.status === "Completed") return "Finalizado";
   if (trip.status === "Sold out") return "Agotado";
-  return "Abierto";
+  return "Viaje Programado";
 }
 
 function formatShortDate(iso: string) {
@@ -219,10 +222,10 @@ export function TripCard({ trip }: { trip: Trip }) {
         <span>{trip.country}</span>
         <div className="flex items-center gap-2">
           <span
-            className={`px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-wider ${
+            className={`px-3 py-1 text-xs md:text-[13px] font-extrabold uppercase tracking-wider rounded-sm ${
               trip.mapCategoryOverride === "catalog"
                 ? "bg-blue-600 text-white"
-                : trip.status === "Open"
+                : (trip.status ?? "Open") === "Open"
                 ? "bg-[var(--coral)] text-white"
                 : trip.status === "Completed"
                 ? "bg-neutral-600 text-neutral-200"
@@ -231,7 +234,9 @@ export function TripCard({ trip }: { trip: Trip }) {
           >
             {getTripStatusLabel(trip)}
           </span>
-          <DatePickerButton trip={trip} />
+          {(trip.status ?? "Open") !== "Open" && trip.mapCategoryOverride !== "catalog" && (
+            <DatePickerButton trip={trip} />
+          )}
         </div>
       </div>
       <div className="relative aspect-[4/5] overflow-hidden border-b border-[var(--ink)]">

@@ -13,6 +13,7 @@ import { Route as TripsRouteImport } from './routes/trips'
 import { Route as ServicesRouteImport } from './routes/services'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as LegalNoteRouteImport } from './routes/legal-note'
 import { Route as DestinationsRouteImport } from './routes/destinations'
 import { Route as CreateTripRouteImport } from './routes/create-trip'
 import { Route as ContactRouteImport } from './routes/contact'
@@ -45,6 +46,11 @@ const RegisterRoute = RegisterRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LegalNoteRoute = LegalNoteRouteImport.update({
+  id: '/legal-note',
+  path: '/legal-note',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DestinationsRoute = DestinationsRouteImport.update({
@@ -120,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/contact': typeof ContactRoute
   '/create-trip': typeof CreateTripRoute
   '/destinations': typeof DestinationsRoute
+  '/legal-note': typeof LegalNoteRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/services': typeof ServicesRoute
@@ -139,6 +146,7 @@ export interface FileRoutesByTo {
   '/contact': typeof ContactRoute
   '/create-trip': typeof CreateTripRoute
   '/destinations': typeof DestinationsRoute
+  '/legal-note': typeof LegalNoteRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/services': typeof ServicesRoute
@@ -157,6 +165,7 @@ export interface FileRoutesById {
   '/contact': typeof ContactRoute
   '/create-trip': typeof CreateTripRoute
   '/destinations': typeof DestinationsRoute
+  '/legal-note': typeof LegalNoteRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/services': typeof ServicesRoute
@@ -178,6 +187,7 @@ export interface FileRouteTypes {
     | '/contact'
     | '/create-trip'
     | '/destinations'
+    | '/legal-note'
     | '/login'
     | '/register'
     | '/services'
@@ -197,6 +207,7 @@ export interface FileRouteTypes {
     | '/contact'
     | '/create-trip'
     | '/destinations'
+    | '/legal-note'
     | '/login'
     | '/register'
     | '/services'
@@ -214,6 +225,7 @@ export interface FileRouteTypes {
     | '/contact'
     | '/create-trip'
     | '/destinations'
+    | '/legal-note'
     | '/login'
     | '/register'
     | '/services'
@@ -234,6 +246,7 @@ export interface RootRouteChildren {
   ContactRoute: typeof ContactRoute
   CreateTripRoute: typeof CreateTripRoute
   DestinationsRoute: typeof DestinationsRoute
+  LegalNoteRoute: typeof LegalNoteRoute
   LoginRoute: typeof LoginRoute
   RegisterRoute: typeof RegisterRoute
   ServicesRoute: typeof ServicesRoute
@@ -271,6 +284,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/legal-note': {
+      id: '/legal-note'
+      path: '/legal-note'
+      fullPath: '/legal-note'
+      preLoaderRoute: typeof LegalNoteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/destinations': {
@@ -400,6 +420,7 @@ const rootRouteChildren: RootRouteChildren = {
   ContactRoute: ContactRoute,
   CreateTripRoute: CreateTripRoute,
   DestinationsRoute: DestinationsRoute,
+  LegalNoteRoute: LegalNoteRoute,
   LoginRoute: LoginRoute,
   RegisterRoute: RegisterRoute,
   ServicesRoute: ServicesRoute,
