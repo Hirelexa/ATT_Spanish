@@ -1,5 +1,5 @@
 import type { Trip } from "@/components/site/TripCard";
-import type { Destination } from "@/lib/api";
+import { CATALOG_SLUG_TO_REGION, type Destination } from "@/lib/api";
 
 export type Region = { slug: string; name: string; trips: Trip[]; image?: string };
 
@@ -27,8 +27,15 @@ export function normalizeContinent(rawContinent?: string | null): string {
   if (!rawContinent) return "Other";
   const trimmed = rawContinent.trim();
   const lower = trimmed.toLowerCase();
-  if (lower === "europe") return "European Architecture";
+  if (lower === "european architecture" || lower === "europe") return "European Architecture";
   if (
+    lower === "mediterranean-european architecture" ||
+    lower === "mediterranean european architecture"
+  ) {
+    return "Mediterranean-European Architecture";
+  }
+  if (
+    lower === "america" ||
     lower === "north & central america" ||
     lower === "north america" ||
     lower === "south america" ||
@@ -36,10 +43,14 @@ export function normalizeContinent(rawContinent?: string | null): string {
   ) {
     return "America";
   }
-  if (lower === "asia" || lower === "oceania") {
+  if (lower === "asia and oceania" || lower === "asia" || lower === "oceania") {
     return "Asia and Oceania";
   }
-  if (lower === "africa" || lower === "middle east") {
+  if (
+    lower === "africa and middle east" ||
+    lower === "africa" ||
+    lower === "middle east"
+  ) {
     return "Africa and Middle East";
   }
   return trimmed;
@@ -69,13 +80,16 @@ export function groupTripsByRegion(trips: Trip[], destinations: Destination[] = 
   for (const trip of trips) {
     let continent = "Other";
 
-    // 1. If trip has a continent directly from the backend, normalize and use it
-    if (trip.continent && trip.continent.trim()) {
+    // 1. Explicit catalog region mapping takes top precedence for Catalog Trips
+    if (trip.slug && CATALOG_SLUG_TO_REGION.has(trip.slug)) {
+      continent = CATALOG_SLUG_TO_REGION.get(trip.slug)!;
+    }
+    // 2. If trip has a continent directly from the backend, normalize and use it
+    else if (trip.continent && trip.continent.trim()) {
       continent = normalizeContinent(trip.continent);
     }
-
-    // 2. Fall back to destination / city / country mapping if unresolved
-    if (continent === "Other" || !continent) {
+    // 3. Fall back to destination / city / country mapping if unresolved
+    else {
       const cityKey = (trip.country || "").toLowerCase().trim();
       const destKey = (trip.destination || "").toLowerCase().trim();
       continent = continentByCity.get(cityKey) ?? continentByCity.get(destKey) ?? "Other";

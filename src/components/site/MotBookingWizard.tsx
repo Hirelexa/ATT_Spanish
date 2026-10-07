@@ -127,6 +127,8 @@ const SUMMARY_COPY = {
   depart: "Ida",
   return: "Vuelta",
   priceBreakdown: "Desglose de precios",
+  subtotal: "Subtotal",
+  discount: "Descuento",
   grandTotal: "Total general",
   dueNow: "A pagar hoy",
   pending: "Saldo pendiente",
@@ -266,7 +268,131 @@ function deduplicateFlights(list: MotFlightResult[]): MotFlightResult[] {
   return out;
 }
 
+const BAGGAGE_COPY = {
+  allowance: "Equipaje incluido",
+  checkedBaggage: "Equipaje facturado",
+  cabinOnly: "Solo equipaje de mano (Sin equipaje facturado)",
+  pieces: (n: number) => `${n} x 23kg Equipaje Facturado + 1 Equipaje de Mano (8kg)`,
+  weight: (w: string) => `1 x ${w} Equipaje Facturado + 1 Equipaje de Mano (8kg)`,
+  notSpecified: "Equipaje no especificado por la aerolínea",
+  legBaggage: (legNum: number, text: string) => `Trayecto ${legNum}: ${text}`,
+  perLeg: "Equipaje incluido por segmento de vuelo:",
+};
 
+function parseBaggageString(raw: unknown, copy: typeof BAGGAGE_COPY = BAGGAGE_COPY): string | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "number") {
+    if (raw === 0) return copy.cabinOnly;
+    return copy.pieces(raw);
+  }
+  const str = String(raw).trim();
+  if (!str) return null;
+
+  const upper = str.toUpperCase();
+
+  if (
+    upper.includes("+") ||
+    upper.includes("HAND LUGGAGE") ||
+    upper.includes("CABIN BAG") ||
+    upper.includes("EQUIPAJE DE MANO") ||
+    upper.includes("BAGAGE CABINE")
+  ) {
+    return str;
+  }
+
+  if (
+    upper === "0" ||
+    upper === "0PC" ||
+    upper === "0PCS" ||
+    upper === "0 PC" ||
+    upper === "0 PIECE" ||
+    upper === "0 PIECES" ||
+    upper === "0 BAG" ||
+    upper === "0 BAGS" ||
+    upper === "NO" ||
+    upper === "NONE" ||
+    upper === "NIL" ||
+    upper.includes("CABIN ONLY") ||
+    upper.includes("WITHOUT BAGGAGE") ||
+    upper.includes("SIN EQUIPAJE") ||
+    upper.includes("SANS BAGAGE")
+  ) {
+    return copy.cabinOnly;
+  }
+
+  const pcMatch = str.match(/^(\d+)\s*PC(S)?$/i);
+  if (pcMatch) {
+    const num = parseInt(pcMatch[1], 10);
+    if (num === 0) return copy.cabinOnly;
+    return copy.pieces(num);
+  }
+
+  const pieceMatch = str.match(/^(\d+)\s*(x\s*)?(checked\s+)?(piece|pieces|bag|bags|equipaje|equipajes|bagage|bagages)(\s*(included|inclus|incluido|facturado|en soute))?$/i);
+  if (pieceMatch) {
+    const num = parseInt(pieceMatch[1], 10);
+    if (num === 0) return copy.cabinOnly;
+    return copy.pieces(num);
+  }
+
+  const weightMatch = str.match(/^(\d+\s*(kg|kilos|lbs|lb))$/i);
+  if (weightMatch) {
+    return copy.weight(weightMatch[1]);
+  }
+
+  return str;
+}
+
+function getSegmentBaggage(
+  seg?: Record<string, unknown>,
+  fallbackTopBaggage?: string | null,
+  copy: typeof BAGGAGE_COPY = BAGGAGE_COPY,
+): string | null {
+  const raw =
+    seg?.baggage_included ??
+    seg?.baggage ??
+    seg?.checked_baggage ??
+    seg?.included_checked_bags ??
+    seg?.baggage_allowance ??
+    seg?.bags ??
+    seg?.baggage_info ??
+    fallbackTopBaggage;
+
+  return parseBaggageString(raw, copy);
+}
+
+function getOverallBaggageSummary(
+  f?: MotFlightResult | null,
+  copy: typeof BAGGAGE_COPY = BAGGAGE_COPY,
+): {
+  summary: string;
+  isPerSegment: boolean;
+  segmentBaggage: string[];
+} {
+  if (!f) return { summary: copy.notSpecified, isPerSegment: false, segmentBaggage: [] };
+
+  const segments = (f.segments as Array<Record<string, unknown>>) || [];
+  const topRaw = f.baggage_included ?? (f as any).baggage ?? (f as any).checked_baggage ?? (f as any).baggage_allowance;
+  const topParsed = parseBaggageString(topRaw, copy);
+
+  if (segments.length > 0) {
+    const parsedSegments = segments.map((seg) => getSegmentBaggage(seg, topRaw, copy) || topParsed || copy.notSpecified);
+    const first = parsedSegments[0];
+    const allSame = parsedSegments.every((b) => b === first);
+
+    if (allSame && first && first !== copy.notSpecified) {
+      return { summary: first, isPerSegment: false, segmentBaggage: parsedSegments };
+    } else if (parsedSegments.some((b) => b !== copy.notSpecified)) {
+      const perLegStr = parsedSegments.map((b, i) => copy.legBaggage(i + 1, b)).join(" · ");
+      return { summary: perLegStr, isPerSegment: true, segmentBaggage: parsedSegments };
+    }
+  }
+
+  if (topParsed) {
+    return { summary: topParsed, isPerSegment: false, segmentBaggage: [] };
+  }
+
+  return { summary: copy.notSpecified, isPerSegment: false, segmentBaggage: [] };
+}
 
 const STEPS = [
   "Paquete y fechas",
@@ -657,7 +783,7 @@ function BookInner({
 
   // "card" pays by credit/debit card without a PayPal account, via PayPal's card
   // funding source — still processed entirely through PayPal, not Stripe.
-  const [paymentMethod, setPaymentMethod] = useState<"paypal" | "bank">("paypal");
+  const [paymentMethod, setPaymentMethod] = useState<"card" | "paypal" | "bank">("paypal");
   // Inside "Bank Transfer": instant pay-by-bank (Global Payments) or manual wire.
   const [bankMode, setBankMode] = useState<"instant" | "wire">("instant");
   // Booking whose Global Payments bank payment we're confirming — set when the
@@ -811,6 +937,63 @@ function BookInner({
     };
   })();
 
+  const calculatedSummary = useMemo(() => {
+    if (!quote) return null;
+    const b = quote.breakdown;
+    const ccy = b.currency ?? trip.currency;
+    const land = b.land ?? 0;
+    const durationAdjustAmount = b.duration_adjust ?? 0;
+    const hotels = b.hotels ?? 0;
+    const flights = b.flights ?? 0;
+    const flightFees = b.flight_fees ?? 0;
+    const addons = b.addons ?? 0;
+    const co2Offset = b.co2_offset ?? 0;
+    const preNight = b.pre_night ?? 0;
+
+    const subtotal = Math.round(
+      (land + durationAdjustAmount + hotels + flights + flightFees + addons + co2Offset + preNight) * 100
+    ) / 100;
+
+    const discount = b.discount ?? 0;
+    const discountedSubtotal = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
+
+    const isCard = paymentMethod === "card";
+    const cardFeePercent = b.card_fee_percent ?? trip.flight_card_fee_percent ?? 2.5;
+    const cardFee = isCard
+      ? Math.round((discountedSubtotal * (cardFeePercent / 100)) * 100) / 100
+      : 0;
+
+    const grandTotal = Math.round((discountedSubtotal + cardFee) * 100) / 100;
+
+    const rawDepositRatio =
+      b.grand_total > 0 && b.deposit
+        ? b.deposit / b.grand_total
+        : 0.2;
+
+    const dueNow =
+      paymentPlan === "full"
+        ? grandTotal
+        : Math.round((grandTotal * rawDepositRatio) * 100) / 100;
+
+    const pendingBalance =
+      paymentPlan === "full"
+        ? 0
+        : Math.round((grandTotal - dueNow) * 100) / 100;
+
+    return {
+      ccy,
+      subtotal,
+      discount,
+      discountedSubtotal,
+      isCard,
+      cardFeePercent,
+      cardFee,
+      grandTotal,
+      dueNow,
+      pendingBalance,
+    };
+  }, [quote, paymentMethod, paymentPlan, trip.currency, trip.flight_card_fee_percent]);
+
   const standardReturnDate = useMemo(() => {
     if (!startDate) return "";
     const d = new Date(startDate);
@@ -888,6 +1071,7 @@ function BookInner({
           selected_package_id: packageId || undefined,
           duration_adjust_nights: durationAdjust || undefined,
           payment_plan: paymentPlan,
+          payment_method: paymentMethod,
           discount_code: discountCode.trim() || undefined,
           promotion_password: promotionPassword.trim() || undefined,
           co2_offset_amount: co2Amount > 0 ? co2Amount : undefined,
@@ -920,6 +1104,7 @@ function BookInner({
     packageId,
     durationAdjust,
     paymentPlan,
+    paymentMethod,
     discountCode,
     promotionPassword,
     co2Amount,
@@ -1637,44 +1822,81 @@ function BookInner({
               <div className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--ink)]/70 mb-3">
                 {SUMMARY_COPY.priceBreakdown}
               </div>
-              {breakdown && (
-                <div className="space-y-1 mb-4 text-sm">
-                  {(
-                    [
+              {breakdown && (() => {
+                const ccy = breakdown.currency || result.currency;
+                const subtotal = Math.round(
+                  ((breakdown.land || 0) +
+                    (breakdown.duration_adjust || 0) +
+                    (breakdown.hotels || 0) +
+                    (breakdown.flights || 0) +
+                    (breakdown.flight_fees || 0) +
+                    (breakdown.addons || 0) +
+                    (breakdown.co2_offset || 0) +
+                    (breakdown.pre_night || 0)) * 100
+                ) / 100;
+                const discount = breakdown.discount || 0;
+                const cardFee = breakdown.card_fee || 0;
+                const cardFeePct = breakdown.card_fee_percent ?? 2.5;
+
+                return (
+                  <div className="space-y-1 mb-4 text-sm">
+                    {(
                       [
-                        selectedPackage ? `Land — ${selectedPackage.name}` : "Land",
-                        breakdown.land,
-                        "land",
-                      ],
-                      ["Duration change", breakdown.duration_adjust, "duration_adjust"],
-                      ["Hotels", breakdown.hotels, "hotels"],
-                      ["Flights", breakdown.flights, "flights"],
-                      [FORMULA_COPY.flightServiceFee, breakdown.flight_fees, "flight_fees"],
-                      ["Add-ons", breakdown.addons, "addons"],
-                      [ADDONS_COPY.co2Title, breakdown.co2_offset ?? 0, "co2_offset"],
-                      ["Extra night", breakdown.pre_night, "pre_night"],
-                      ["Discount", -breakdown.discount, "discount"],
-                      [FORMULA_COPY.cardFee(breakdown.card_fee_percent ?? 2.5), breakdown.card_fee ?? 0, "card_fee"],
-                    ] as const
-                  )
-                    .filter(([, v, key]) =>
-                      ["duration_adjust", "flight_fees", "co2_offset", "card_fee"].includes(key)
-                        ? Number(v || 0) !== 0
-                        : true,
+                        [
+                          selectedPackage ? `Land — ${selectedPackage.name}` : "Land",
+                          breakdown.land,
+                          "land",
+                        ],
+                        ["Duration change", breakdown.duration_adjust, "duration_adjust"],
+                        ["Hotels", breakdown.hotels, "hotels"],
+                        ["Flights", breakdown.flights, "flights"],
+                        [FORMULA_COPY.flightServiceFee, breakdown.flight_fees, "flight_fees"],
+                        ["Add-ons", breakdown.addons, "addons"],
+                        [ADDONS_COPY.co2Title, breakdown.co2_offset ?? 0, "co2_offset"],
+                        ["Extra night", breakdown.pre_night, "pre_night"],
+                      ] as const
                     )
-                    .map(([k, v, key]) => (
-                      <div key={k} className="py-0.5">
-                        <div className="flex justify-between">
-                          <span className="text-[var(--ink)]/70">{k}</span>
-                          <span>{money(v, breakdown.currency || result.currency)}</span>
+                      .filter(([, v, key]) =>
+                        ["duration_adjust", "flight_fees", "co2_offset"].includes(key)
+                          ? Number(v || 0) !== 0
+                          : true,
+                      )
+                      .map(([k, v, key]) => (
+                        <div key={k} className="py-0.5">
+                          <div className="flex justify-between">
+                            <span className="text-[var(--ink)]/70">{k}</span>
+                            <span>{money(v, ccy)}</span>
+                          </div>
+                          {breakdownFormulas[key]?.map((line) => (
+                            <div key={line} className="text-xs text-[var(--ink)]/55 tabular-nums">{line}</div>
+                          ))}
                         </div>
-                        {breakdownFormulas[key]?.map((line) => (
-                          <div key={line} className="text-xs text-[var(--ink)]/55 tabular-nums">{line}</div>
-                        ))}
+                      ))}
+
+                    {/* Subtotal */}
+                    <div className="flex justify-between font-bold border-t border-[var(--ink)]/20 pt-1 mt-1 text-[var(--ink)]">
+                      <span>{SUMMARY_COPY.subtotal ?? "Subtotal"}</span>
+                      <span>{money(subtotal, ccy)}</span>
+                    </div>
+
+                    {/* Discount */}
+                    {discount > 0 && (
+                      <div className="flex justify-between text-[#047857] font-semibold py-0.5">
+                        <span>{SUMMARY_COPY.discount ?? "Descuento"}</span>
+                        <span>-{money(discount, ccy)}</span>
                       </div>
-                    ))}
-                </div>
-              )}
+                    )}
+
+                    {/* Card Fee */}
+                    {cardFee > 0 && (
+                      <div className="flex justify-between text-[var(--ink)]/80 py-0.5">
+                        <span>{FORMULA_COPY.cardFee(cardFeePct)}</span>
+                        <span>+{money(cardFee, ccy)}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="flex justify-between font-bold border-t-2 border-[var(--ink)] pt-3 text-lg">
                 <span>{SUMMARY_COPY.grandTotal}</span>
                 <span>{money(result.grand_total, result.currency)}</span>
@@ -1970,12 +2192,19 @@ function BookInner({
                     : ""}
                 </label>
                 {wantsPreNight && (
-                  <input
-                    type="date"
-                    value={preNightDate}
-                    onChange={(e) => setPreNightDate(e.target.value)}
-                    className={FIELD + " w-full sm:w-64"}
-                  />
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2">
+                    <input
+                      type="date"
+                      value={preNightDate}
+                      onChange={(e) => setPreNightDate(e.target.value)}
+                      className={FIELD + " w-full sm:w-64"}
+                    />
+                    {preNightDate && (
+                      <span className="text-xs font-mono font-bold text-[var(--ink)]/80">
+                        ({formatDateDMY(preNightDate)})
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -2424,7 +2653,7 @@ function BookInner({
                       `Live fares for your dates. A ${money(
                         trip.flight_service_fee ?? 80,
                         trip.currency,
-                      )} processing fee + ${trip.flight_card_fee_percent ?? 2.5}% card commission applies to flights booked through us.`,
+                      )} processing fee applies to flights booked through us.`,
                     ],
                     [
                       "arrange",
@@ -2811,17 +3040,20 @@ function BookInner({
                           </span>
                         </div>
                         <div className="text-xs text-[var(--ink)]/70 mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                          <span className="flex items-center gap-1 font-semibold text-[var(--coral)]">
+                            <Luggage className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                            <strong>{BAGGAGE_COPY.allowance}:</strong> {getOverallBaggageSummary(selectedFlight, BAGGAGE_COPY).summary}
+                          </span>
                           <span>
-                            <strong>Passengers:</strong> {(flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0)} {((flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0)) === 1 ? "person" : "people"}
+                            <strong>Pasajeros:</strong> {(flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0)} {((flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0)) === 1 ? "persona" : "personas"}
                             {numPax > ((flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0)) && (
                               <span className="text-amber-700 ml-1">
-                                ({numPax - ((flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0))} traveler(s) without flights)
+                                ({numPax - ((flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0))} viajero(s) sin vuelo)
                               </span>
                             )}
                           </span>
                           <span>
-                            + {money(trip.flight_service_fee ?? 80, trip.currency)} fee +{" "}
-                            {trip.flight_card_fee_percent ?? 2.5}% card commission (included in the summary).
+                            + {money(trip.flight_service_fee ?? 80, trip.currency)} de gastos de gestión.
                           </span>
                         </div>
                       </div>
@@ -3306,14 +3538,11 @@ function BookInner({
                     </div>
 
                     <div className="pt-2 border-t border-[var(--ink)]/10 text-[11px] text-[var(--ink)]/70 flex flex-wrap items-center gap-x-4 gap-y-1">
-                      {selectedFlight.baggage_included && (
-                        <span className="flex items-center gap-1">
-                          <Luggage className="w-3.5 h-3.5 text-[var(--coral)]" />
-                          <strong>Baggage Allowance:</strong> {selectedFlight.baggage_included}
-                        </span>
-                      )}
-                      <span><strong>Service Fee:</strong> {money(trip.flight_service_fee ?? 80, trip.currency)}</span>
-                      <span><strong>Card Commission:</strong> {trip.flight_card_fee_percent ?? 2.5}%</span>
+                      <span className="flex items-center gap-1 font-semibold text-[var(--ink)]/90">
+                        <Luggage className="w-3.5 h-3.5 text-[var(--coral)] shrink-0" aria-hidden />
+                        <strong>{BAGGAGE_COPY.allowance}:</strong> {getOverallBaggageSummary(selectedFlight, BAGGAGE_COPY).summary}
+                      </span>
+                      <span><strong>Tasa de gestión:</strong> {money(trip.flight_service_fee ?? 80, trip.currency)}</span>
                     </div>
                   </div>
                 )}
@@ -3438,16 +3667,19 @@ function BookInner({
                               : `${(flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0)} of ${numPax} travelers`
                           }` : "Gestión de Vuelos",
                           meta: selectedFlight ? `${normalizeCabinClass(selectedFlight.cabin_class, selectedFlight.provider)} · ${flightRoute(selectedFlight)}` : undefined,
-                          details: flightLegs(selectedFlight).map((leg, i, legs) =>
-                            [
-                              `${flightLegLabel(legs, i, flightTripType === "multi_city", { outbound: "Outbound", returnLeg: "Return", flight: "Flight" })}: ${leg.origin} → ${leg.destination}`,
-                              leg.dep ? `${fmtDT(leg.dep)}${leg.arr ? ` → ${fmtDT(leg.arr)}` : ""}` : "",
-                              leg.flightNumber ?? "",
-                              leg.duration ?? "",
-                            ]
-                              .filter(Boolean)
-                              .join(" · "),
-                          ),
+                          details: [
+                            ...flightLegs(selectedFlight).map((leg, i, legs) =>
+                              [
+                                `${flightLegLabel(legs, i, flightTripType === "multi_city", { outbound: "Ida", returnLeg: "Vuelta", flight: "Vuelo" })}: ${leg.origin} → ${leg.destination}`,
+                                leg.dep ? `${fmtDT(leg.dep)}${leg.arr ? ` → ${fmtDT(leg.arr)}` : ""}` : "",
+                                leg.flightNumber ?? "",
+                                leg.duration ?? "",
+                              ]
+                                .filter(Boolean)
+                                .join(" · "),
+                            ),
+                            `${BAGGAGE_COPY.allowance}: ${getOverallBaggageSummary(selectedFlight, BAGGAGE_COPY).summary}`,
+                          ],
                           quantity: (flightPax.adults || 0) + (flightPax.youths || 0) + (flightPax.children || 0),
                           amount: quote.breakdown.flights,
                           formulas: breakdownFormulas.flights,
@@ -3529,33 +3761,44 @@ function BookInner({
                                 </tr>
                               ))}
 
-                              {(quote.breakdown.discount ?? 0) > 0 && (
+                              {/* 1. Subtotal Row */}
+                              <tr className="bg-[var(--paper)]/60 font-bold border-t-2 border-[var(--ink)]/30 text-[var(--ink)]">
+                                <td className="p-3 font-bold">{SUMMARY_COPY.subtotal ?? "Subtotal"}</td>
+                                <td className="p-3 text-center font-bold">—</td>
+                                <td className="p-3 text-right font-bold text-sm">
+                                  {money(calculatedSummary?.subtotal ?? 0, quote.breakdown.currency)}
+                                </td>
+                              </tr>
+
+                              {/* 2. Discount Row (if discount > 0) */}
+                              {(calculatedSummary?.discount ?? 0) > 0 && (
                                 <tr className="bg-[#ecfdf5] text-[#047857]">
                                   <td className="p-3 font-bold">
                                     <span className="inline-flex items-center gap-1">
                                       <Tag className="w-3.5 h-3.5" />
-                                      Promotion ({discountCode.trim().toUpperCase()})
+                                      {SUMMARY_COPY.discount ?? "Descuento"} ({discountCode.trim().toUpperCase()})
                                     </span>
                                   </td>
                                   <td className="p-3 text-center font-bold">—</td>
-                                  <td className="p-3 text-right font-bold text-sm">-{money(quote.breakdown.discount, quote.breakdown.currency)}</td>
+                                  <td className="p-3 text-right font-bold text-sm">
+                                    -{money(calculatedSummary?.discount ?? 0, quote.breakdown.currency)}
+                                  </td>
                                 </tr>
                               )}
-                              {/* Card fee — on the total booking amount (after any discount) */}
-                              {(quote.breakdown.card_fee ?? 0) > 0 && (
+
+                              {/* 3. Card fee row — ONLY when paymentMethod === "card" */}
+                              {calculatedSummary?.isCard && (calculatedSummary?.cardFee ?? 0) > 0 && (
                                 <tr className="hover:bg-[var(--paleblue)]/20 transition-colors">
                                   <td className="p-3 font-medium text-[var(--ink)]">
-                                    <span className="font-bold">{FORMULA_COPY.cardFee(quote.breakdown.card_fee_percent ?? 2.5)}</span>
+                                    <span className="font-bold">{FORMULA_COPY.cardFee(calculatedSummary.cardFeePercent)}</span>
                                     <span className="text-xs text-[var(--ink)]/60 block mt-0.5">{FORMULA_COPY.cardFeeOnTotal}</span>
-                                    {breakdownFormulas.card_fee?.map((line) => (
-                                      <span key={line} className="text-xs text-[var(--ink)]/80 font-semibold block mt-0.5 tabular-nums">
-                                        {line}
-                                      </span>
-                                    ))}
+                                    <span className="text-xs text-[var(--ink)]/80 font-semibold block mt-0.5 tabular-nums">
+                                      {calculatedSummary.cardFeePercent}% × {money(calculatedSummary.discountedSubtotal, quote.breakdown.currency)} = {money(calculatedSummary.cardFee, quote.breakdown.currency)}
+                                    </span>
                                   </td>
                                   <td className="p-3 text-center text-[var(--ink)]/70 font-semibold">—</td>
                                   <td className="p-3 text-right font-bold text-[var(--ink)] text-sm">
-                                    {money(quote.breakdown.card_fee ?? 0, quote.breakdown.currency)}
+                                    +{money(calculatedSummary.cardFee, quote.breakdown.currency)}
                                   </td>
                                 </tr>
                               )}
@@ -3563,10 +3806,10 @@ function BookInner({
                             <tfoot className="bg-[var(--paper)] font-bold border-t-2 border-[var(--ink)]">
                               <tr>
                                 <td colSpan={2} className="p-4 text-base uppercase text-[var(--ink)]">
-                                  Total Trip Amount
+                                  {SUMMARY_COPY.grandTotal}
                                 </td>
                                 <td className="p-4 text-right text-xl font-bold text-[var(--coral)]">
-                                  {money(quote.breakdown.grand_total, quote.breakdown.currency)}
+                                  {money(calculatedSummary?.grandTotal ?? quote.breakdown.grand_total, quote.breakdown.currency)}
                                 </td>
                               </tr>
                             </tfoot>
@@ -3585,7 +3828,7 @@ function BookInner({
                         <div className="text-right">
                           <span className="text-[10px] uppercase font-bold text-[var(--ink)]/60 block">A pagar hoy para confirmar reserva:</span>
                           <span className="font-bold text-lg text-[var(--coral)]">
-                            {money(quote.breakdown.due_now, quote.breakdown.currency)}
+                            {money(calculatedSummary?.dueNow ?? quote.breakdown.due_now, quote.breakdown.currency)}
                           </span>
                         </div>
                       </div>
@@ -3834,7 +4077,7 @@ function BookInner({
             <div className="space-y-6">
               {/* Payment Method Selector */}
               <div className="flex flex-wrap gap-3">
-                {(["paypal", "bank"] as const).map((m) => (
+                {(["card", "paypal", "bank"] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -3845,7 +4088,7 @@ function BookInner({
                         : "bg-white text-[var(--ink)] hover:bg-[var(--paleblue)]/40 shadow-[1px_1px_0_0_var(--ink)]"
                     }`}
                   >
-                    {m === "paypal" ? PAYMENT_COPY.paypal : PAYMENT_COPY.bank}
+                    {m === "card" ? PAYMENT_COPY.card : m === "paypal" ? PAYMENT_COPY.paypal : PAYMENT_COPY.bank}
                   </button>
                 ))}
               </div>
@@ -3854,6 +4097,42 @@ function BookInner({
                 <div role="alert" className="p-4 bg-[#fff5f5] border-2 border-[var(--coral)] text-sm text-[var(--coral)] font-bold flex items-center gap-2">
                   <span>⚠</span>
                   <span>{submitError}</span>
+                </div>
+              )}
+
+              {/* Card Container */}
+              {paymentMethod === "card" && (
+                <div className="border-2 border-[var(--ink)] bg-white p-6 shadow-[4px_4px_0_0_var(--ink)] space-y-4">
+                  <div className="flex items-center gap-2 text-base font-bold uppercase tracking-wider text-[var(--ink)] border-b border-[var(--ink)]/10 pb-3">
+                    <CreditCard className="w-5 h-5 text-[var(--coral)] shrink-0" aria-hidden />
+                    <span>{PAYMENT_COPY.card}</span>
+                  </div>
+
+                  <p className="text-sm text-[var(--ink)]/80">
+                    {PAYMENT_COPY.cardDescription}
+                  </p>
+
+                  <div className="pt-2">
+                    {mounted ? (
+                      <PayPalButtons
+                        fundingSource={FUNDING.CARD}
+                        style={{ layout: "vertical", height: 48 }}
+                        disabled={submitting || !quote || quoteLoading}
+                        forceReRender={[calculatedSummary?.dueNow, paymentMethod, trip?.currency]}
+                        createOrder={handleMotPaypalCreateOrder}
+                        onApprove={async (data, actions) => handleMotPaypalApprove(data.orderID, actions)}
+                        onCancel={() => setSubmitting(false)}
+                        onError={() => {
+                          setSubmitError((prev) => prev ?? "Payment failed. Please try again.");
+                          setSubmitting(false);
+                        }}
+                      />
+                    ) : (
+                      <div className="h-[48px] flex items-center justify-center border-2 border-[var(--ink)]/20 text-sm text-[var(--ink)]/50">
+                        {PAYMENT_COPY.loadingPayment}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -3875,7 +4154,7 @@ function BookInner({
                         fundingSource={FUNDING.PAYPAL}
                         style={{ layout: "horizontal", height: 48 }}
                         disabled={submitting || !quote || quoteLoading}
-                        forceReRender={[quote?.breakdown.due_now, paymentMethod, trip?.currency]}
+                        forceReRender={[calculatedSummary?.dueNow, paymentMethod, trip?.currency]}
                         createOrder={handleMotPaypalCreateOrder}
                         onApprove={async (data, actions) => handleMotPaypalApprove(data.orderID, actions)}
                         onCancel={() => setSubmitting(false)}
@@ -4115,6 +4394,12 @@ function BookInner({
                         <span>{flightReturn || standardReturnDate || "—"}</span>
                       </div>
                     )}
+                    {selectedFlight && (
+                      <div className="text-[var(--ink)]/80 flex items-center gap-1 mt-1 text-[11px] font-medium">
+                        <Luggage className="w-3.5 h-3.5 text-[var(--coral)] shrink-0" aria-hidden />
+                        <span>{getOverallBaggageSummary(selectedFlight, BAGGAGE_COPY).summary}</span>
+                      </div>
+                    )}
                   </>
                 )}
                 {flightMode === "arrange" && (
@@ -4164,12 +4449,10 @@ function BookInner({
                   ["Add-ons", quote.breakdown.addons, "addons"],
                   [ADDONS_COPY.co2Title, quote.breakdown.co2_offset ?? 0, "co2_offset"],
                   ["Extra night", quote.breakdown.pre_night, "pre_night"],
-                  ["Discount", -quote.breakdown.discount, "discount"],
-                  [FORMULA_COPY.cardFee(quote.breakdown.card_fee_percent ?? 2.5), quote.breakdown.card_fee ?? 0, "card_fee"],
                 ] as const
               )
                 .filter(([, v, key]) =>
-                  ["duration_adjust", "flight_fees", "co2_offset", "card_fee"].includes(key)
+                  ["duration_adjust", "flight_fees", "co2_offset"].includes(key)
                     ? Number(v || 0) !== 0
                     : true,
                 )
@@ -4184,18 +4467,48 @@ function BookInner({
                     ))}
                   </div>
                 ))}
+
+              {/* 1. Subtotal */}
+              <div className="flex justify-between font-bold border-t border-[var(--ink)]/20 pt-2 mt-2 text-sm text-[var(--ink)]">
+                <span>{SUMMARY_COPY.subtotal ?? "Subtotal"}</span>
+                <span>{money(calculatedSummary?.subtotal ?? 0, quote.breakdown.currency)}</span>
+              </div>
+
+              {/* 2. Discount */}
+              {(calculatedSummary?.discount ?? 0) > 0 && (
+                <div className="flex justify-between text-[#047857] font-semibold py-1 text-sm">
+                  <span>{SUMMARY_COPY.discount ?? "Descuento"} {discountCode.trim() ? `(${discountCode.trim().toUpperCase()})` : ""}</span>
+                  <span>-{money(calculatedSummary?.discount ?? 0, quote.breakdown.currency)}</span>
+                </div>
+              )}
+
+              {/* 3. Card Fee — ONLY if paymentMethod === "card" */}
+              {calculatedSummary?.isCard && (calculatedSummary?.cardFee ?? 0) > 0 && (
+                <div className="flex justify-between text-[var(--ink)]/80 py-1 text-sm">
+                  <span>{FORMULA_COPY.cardFee(calculatedSummary.cardFeePercent)}</span>
+                  <span>+{money(calculatedSummary.cardFee, quote.breakdown.currency)}</span>
+                </div>
+              )}
+
+              {/* 4. Grand Total */}
               <div className="flex justify-between font-bold border-t-2 border-[var(--ink)] mt-2 pt-2 text-base">
                 <span>{SUMMARY_COPY.grandTotal}</span>
-                <span>{money(quote.breakdown.grand_total, quote.breakdown.currency)}</span>
+                <span>{money(calculatedSummary?.grandTotal ?? quote.breakdown.grand_total, quote.breakdown.currency)}</span>
               </div>
+
+              {/* 5. Due Now */}
               <div className="flex justify-between text-[var(--coral)] font-bold mt-1 text-sm">
                 <span>{SUMMARY_COPY.dueNow}</span>
-                <span>{money(quote.breakdown.due_now, quote.breakdown.currency)}</span>
+                <span>{money(calculatedSummary?.dueNow ?? quote.breakdown.due_now, quote.breakdown.currency)}</span>
               </div>
-              <div className="flex justify-between text-[var(--ink)]/60 text-sm">
-                <span>{SUMMARY_COPY.pending}</span>
-                <span>{money(quote.breakdown.pending_balance, quote.breakdown.currency)}</span>
-              </div>
+
+              {/* 6. Pending Balance */}
+              {(calculatedSummary?.pendingBalance ?? quote.breakdown.pending_balance) > 0 && (
+                <div className="flex justify-between text-[var(--ink)]/60 text-sm">
+                  <span>{SUMMARY_COPY.pending}</span>
+                  <span>{money(calculatedSummary?.pendingBalance ?? quote.breakdown.pending_balance, quote.breakdown.currency)}</span>
+                </div>
+              )}
               <div className="mt-4 border-t border-[var(--ink)]/20 pt-3">
                 <div className="font-bold uppercase mb-2 tracking-[0.12em] text-xs">
                   {SUMMARY_COPY.schedule}
@@ -4547,20 +4860,64 @@ function AirportPicker({
   );
 }
 
+function formatDateDMY(val?: string | null): string {
+  if (!val) return "";
+  const trimmed = String(val).trim();
+  if (!trimmed) return "";
+
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) return trimmed;
+
+  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (ymdMatch) {
+    const [, y, m, d] = ymdMatch;
+    return `${d}/${m}/${y}`;
+  }
+
+  const mdyMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(trimmed);
+  if (mdyMatch) {
+    const [, m, d, y] = mdyMatch;
+    return `${d.padStart(2, "0")}/${m.padStart(2, "0")}/${y}`;
+  }
+
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    const day = String(parsed.getDate()).padStart(2, "0");
+    const month = String(parsed.getMonth() + 1).padStart(2, "0");
+    const year = parsed.getFullYear();
+    return `${day}/${month}/${year}`;
+  }
+
+  return trimmed;
+}
+
 function fmtDT(v?: string | null) {
   if (!v) return "";
-  // backend returns "dd/MM/yyyy HH:mm"
-  const m = /^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}):(\d{2})/.exec(v);
-  if (m) return `${m[1]}/${m[2]} ${m[4]}:${m[5]}`;
-  const d = new Date(v);
-  return isNaN(d.getTime())
-    ? v
-    : d.toLocaleString(undefined, {
-        day: "2-digit",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+  const trimmed = String(v).trim();
+  if (!trimmed) return "";
+
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}):(\d{2})/.exec(trimmed);
+  if (m) return `${m[1]}/${m[2]}/${m[3]} ${m[4]}:${m[5]}`;
+
+  const isoTime = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(trimmed);
+  if (isoTime) return `${isoTime[3]}/${isoTime[2]}/${isoTime[1]} ${isoTime[4]}:${isoTime[5]}`;
+
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (ymd) return `${ymd[3]}/${ymd[2]}/${ymd[1]}`;
+
+  const mdy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(trimmed);
+  if (mdy) {
+    const [, month, day, year] = mdy;
+    return `${day.padStart(2, "0")}/${month.padStart(2, "0")}/${year}`;
+  }
+
+  const d = new Date(trimmed);
+  if (isNaN(d.getTime())) return trimmed;
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const year = d.getFullYear();
+  const hours = String(d.getHours()).padStart(2, "0");
+  const mins = String(d.getMinutes()).padStart(2, "0");
+  return `${day}/${month}/${year} ${hours}:${mins}`;
 }
 
 type FlightLegView = {
@@ -4670,6 +5027,7 @@ function JourneyDetails({
   title,
   returning,
   fallback,
+  flightRaw,
 }: {
   seg?: Record<string, unknown>;
   title: string;
@@ -4684,6 +5042,7 @@ function JourneyDetails({
     duration?: string;
     stops?: number;
   };
+  flightRaw?: MotFlightResult;
 }) {
   const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
   const subLegs = Array.isArray(seg?.legs) ? (seg?.legs as Array<Record<string, unknown>>) : [];
@@ -4735,6 +5094,17 @@ function JourneyDetails({
         {stops !== undefined && !isNaN(stops) && (
           <span><strong>Stops:</strong> {stops === 0 ? "Non-stop direct" : `${stops} stop(s)`}</span>
         )}
+        {(() => {
+          const topRaw = flightRaw?.baggage_included ?? (flightRaw as any)?.baggage ?? (flightRaw as any)?.checked_baggage ?? (flightRaw as any)?.baggage_allowance;
+          const segBaggage = getSegmentBaggage(seg, topRaw, BAGGAGE_COPY) || (flightRaw ? getOverallBaggageSummary(flightRaw, BAGGAGE_COPY).summary : null);
+          if (!segBaggage) return null;
+          return (
+            <span className="flex items-center gap-1 font-semibold text-[var(--ink)]/90">
+              <Luggage className="w-3.5 h-3.5 text-[var(--coral)] shrink-0" aria-hidden />
+              <strong>{BAGGAGE_COPY.allowance}:</strong> {segBaggage}
+            </span>
+          );
+        })()}
       </div>
 
       {subLegs.length > 0 && (
@@ -4743,12 +5113,21 @@ function JourneyDetails({
           {subLegs.map((sub, sIdx) => {
             const subCarrier = str(sub.marketing_carrier) || carrier;
             const subOperating = str(sub.operating_carrier);
+            const subBaggage = getSegmentBaggage(sub, undefined, BAGGAGE_COPY);
             return (
-              <div key={sIdx} className="pl-2 border-l-2 border-[var(--coral)] text-[11px] py-0.5">
-                Segment {sIdx + 1}: {str(sub.origin)} ({fmtDT(str(sub.departure_dt ?? sub.departure_time))}) →{" "}
-                {str(sub.destination)} ({fmtDT(str(sub.arrival_dt ?? sub.arrival_time))}) · {subCarrier}{" "}
-                {str(sub.flight_number)}
-                {subOperating && subOperating !== subCarrier ? ` · operated by ${subOperating}` : ""}
+              <div key={sIdx} className="pl-2 border-l-2 border-[var(--coral)] text-[11px] py-0.5 space-y-0.5">
+                <div>
+                  Segment {sIdx + 1}: {str(sub.origin)} ({fmtDT(str(sub.departure_dt ?? sub.departure_time))}) →{" "}
+                  {str(sub.destination)} ({fmtDT(str(sub.arrival_dt ?? sub.arrival_time))}) · {subCarrier}{" "}
+                  {str(sub.flight_number)}
+                  {subOperating && subOperating !== subCarrier ? ` · operated by ${subOperating}` : ""}
+                </div>
+                {subBaggage && (
+                  <div className="text-[10px] font-semibold text-[var(--ink)]/80 flex items-center gap-1">
+                    <Luggage className="w-3 h-3 text-[var(--coral)] shrink-0" aria-hidden />
+                    <span>{subBaggage}</span>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -4910,14 +5289,12 @@ function FlightCard({
             )}
 
             {/* Cabin & Baggage summary */}
-            <div className="text-xs text-[var(--ink)]/60 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="text-xs text-[var(--ink)]/70 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-semibold">{cabinNormalized}</span>
-              {f.baggage_included && (
-                <span className="flex items-center gap-1">
-                  <Luggage className="w-3 h-3 text-[var(--ink)]/60 inline" aria-hidden />
-                  {f.baggage_included}
-                </span>
-              )}
+              <span className="flex items-center gap-1">
+                <Luggage className="w-3.5 h-3.5 text-[var(--coral)] shrink-0 inline" aria-hidden />
+                <span className="font-medium text-[var(--ink)]/90">{getOverallBaggageSummary(f, BAGGAGE_COPY).summary}</span>
+              </span>
             </div>
           </div>
 
@@ -4980,6 +5357,7 @@ function FlightCard({
                   key={idx}
                   seg={seg}
                   returning={isReturn}
+                  flightRaw={f}
                   title={isMultiLeg ? `Leg ${idx + 1}` : isReturn ? "Return Journey" : "Outbound Journey"}
                   fallback={
                     idx === 0
@@ -5079,10 +5457,10 @@ function FlightCard({
           {/* Baggage & Fare Policy info */}
           <div className="grid sm:grid-cols-2 gap-2 text-[11px]">
             <div className="p-2.5 bg-white border border-[var(--ink)]/20">
-              <span className="font-bold uppercase text-[10px] text-[var(--ink)]/60 block mb-1">Baggage Allowance</span>
+              <span className="font-bold uppercase text-[10px] text-[var(--ink)]/60 block mb-1">{BAGGAGE_COPY.allowance}</span>
               <div className="flex items-center gap-1.5 font-medium text-[var(--ink)]/90">
                 <Luggage className="w-3.5 h-3.5 text-[var(--coral)] shrink-0" aria-hidden />
-                <span>{f.baggage_included || "Cabin bag only / see airline fare rules"}</span>
+                <span>{getOverallBaggageSummary(f, BAGGAGE_COPY).summary}</span>
               </div>
             </div>
 
@@ -5374,16 +5752,16 @@ function FlightTicketModal({
         {/* Printable Ticket Container with unique ID */}
         <div id="flight-ticket-print-area" className="bg-white">
           {/* Header stripe */}
-          <div className="bg-[#185983] text-white p-5 flex flex-wrap items-center justify-between gap-3 border-b-4 border-[var(--ink)]">
+          <div className="bg-[var(--ink)] text-white p-5 flex flex-wrap items-center justify-between gap-3 border-b-4 border-[var(--ink)]">
             <div>
-              <div className="text-[10px] uppercase font-bold tracking-[0.2em] text-[#93c5fd]">
+              <div className="text-[10px] uppercase font-bold tracking-[0.2em] text-gray-300">
                 {t.iataNotice}
               </div>
               <h2 className="text-xl sm:text-2xl font-bold uppercase tracking-wide mt-1 text-white">
                 ✈️ {t.title}
               </h2>
             </div>
-            <div className="bg-[#d97706] text-white px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-2 border-white shadow-[2px_2px_0_0_#000]">
+            <div className="bg-black text-white px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-2 border-white shadow-[2px_2px_0_0_#000]">
               {t.status}
             </div>
           </div>
@@ -5392,7 +5770,7 @@ function FlightTicketModal({
           <div className="grid grid-cols-2 sm:grid-cols-4 bg-[#f1f5f9] border-b-2 border-[var(--ink)] text-center divide-x-2 divide-[var(--ink)]">
             <div className="p-3">
               <span className="block text-[10px] uppercase font-bold text-[var(--ink)]/60">{t.pnrLabel}</span>
-              <span className="text-xs font-bold text-[#185983]">{t.pnrPending}</span>
+              <span className="text-xs font-bold text-[var(--ink)]">{t.pnrPending}</span>
             </div>
             <div className="p-3">
               <span className="block text-[10px] uppercase font-bold text-[var(--ink)]/60">{t.tktRef}</span>
@@ -5400,7 +5778,7 @@ function FlightTicketModal({
             </div>
             <div className="p-3">
               <span className="block text-[10px] uppercase font-bold text-[var(--ink)]/60">{t.cabin}</span>
-              <span className="text-sm font-bold text-[#047857]">
+              <span className="text-sm font-bold text-[var(--ink)]">
                 {normalizeCabinClass(selectedFlight?.cabin_class, selectedFlight?.provider)}
               </span>
             </div>
@@ -5411,13 +5789,13 @@ function FlightTicketModal({
           </div>
 
           <div className="p-5 sm:p-6 space-y-6 max-h-[68vh] overflow-y-auto">
-            <p className="p-3 bg-[#fffbeb] border-2 border-[#d97706] text-xs text-[#92400e]">{t.disclaimer}</p>
+            <p className="p-3 bg-gray-50 border-2 border-[var(--ink)] text-xs text-[var(--ink)] font-medium">{t.disclaimer}</p>
 
             {/* Flight legs — every leg of a multi-destination itinerary */}
             <div className="space-y-4">
               {legs.map((leg, i) => (
                 <div key={i} className="border-2 border-[var(--ink)] bg-white p-4 shadow-[3px_3px_0_0_var(--ink)]">
-                  <div className="flex justify-between items-center border-b border-[var(--ink)]/15 pb-2 mb-3 text-xs font-bold uppercase text-[#185983] gap-2">
+                  <div className="flex justify-between items-center border-b border-[var(--ink)]/15 pb-2 mb-3 text-xs font-bold uppercase text-[var(--ink)] gap-2">
                     <span>
                       {flightLegLabel(legs, i, isMultiLeg, {
                         outbound: t.outbound,
@@ -5431,12 +5809,12 @@ function FlightTicketModal({
                   </div>
                   <div className="grid grid-cols-3 items-center text-center">
                     <div className="text-left">
-                      <span className="text-2xl font-bold text-[#185983]">{leg.origin}</span>
+                      <span className="text-2xl font-bold text-[var(--ink)]">{leg.origin}</span>
                       <span className="block text-xs text-[var(--ink)]/70">{t.depart}: {fmtDT(leg.dep)}</span>
                     </div>
                     <div className="text-xs text-[var(--ink)]/50 font-bold">➔ ➔ ➔</div>
                     <div className="text-right">
-                      <span className="text-2xl font-bold text-[#185983]">{leg.destination}</span>
+                      <span className="text-2xl font-bold text-[var(--ink)]">{leg.destination}</span>
                       <span className="block text-xs text-[var(--ink)]/70">{t.arrive}: {fmtDT(leg.arr)}</span>
                     </div>
                   </div>
@@ -5446,13 +5824,13 @@ function FlightTicketModal({
 
             {/* Passengers — seats and ticket numbers come from the airline, never invented here */}
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-wider text-[#185983] mb-2 flex items-center gap-2">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--ink)] mb-2 flex items-center gap-2">
                 <Users className="w-4 h-4" /> {t.passengersTitle}
               </h3>
               <div className="border-2 border-[var(--ink)] overflow-x-auto bg-white shadow-[3px_3px_0_0_var(--ink)]">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="bg-[#185983] text-white uppercase text-[10px] tracking-wider border-b-2 border-[var(--ink)]">
+                    <tr className="bg-[var(--ink)] text-white uppercase text-[10px] tracking-wider border-b-2 border-[var(--ink)]">
                       <th className="p-2.5">{t.paxName}</th>
                       <th className="p-2.5">{t.docId}</th>
                       <th className="p-2.5 text-center">{t.seat}</th>
@@ -5467,7 +5845,7 @@ function FlightTicketModal({
                         <tr key={i} className="hover:bg-[#f8fafc]">
                           <td className="p-2.5 font-bold">{pName}</td>
                           <td className="p-2.5 text-[var(--ink)]/70">{trav?.passport_number || "—"}</td>
-                          <td className="p-2.5 text-center text-[var(--ink)]/60">{t.seatPending}</td>
+                          <td className="p-2.5 text-center text-[var(--ink)] font-bold">{t.seatPending}</td>
                           <td className="p-2.5 text-right text-[var(--ink)]/60">{t.tktPending}</td>
                         </tr>
                       );
@@ -5478,12 +5856,12 @@ function FlightTicketModal({
             </div>
 
             {/* Baggage Info — the fare's own rule */}
-            <div className="p-3 bg-[#e0f2fe] border-2 border-[#185983] text-xs flex items-center justify-between">
+            <div className="p-3 bg-gray-100 border-2 border-[var(--ink)] text-xs flex items-center justify-between">
               <div>
-                <span className="font-bold uppercase text-[#185983] block">{t.baggage}:</span>
-                <span className="text-[var(--ink)]">{selectedFlight?.baggage_included || t.baggageDesc}</span>
+                <span className="font-bold uppercase text-[var(--ink)] block">{t.baggage}:</span>
+                <span className="text-[var(--ink)] font-semibold">{getOverallBaggageSummary(selectedFlight, BAGGAGE_COPY).summary}</span>
               </div>
-              <Luggage className="w-6 h-6 text-[#185983]" />
+              <Luggage className="w-6 h-6 text-[var(--ink)]" />
             </div>
 
             {/* Fare Summary — mirrors the quote (fees already include the card commission) */}
@@ -5499,14 +5877,14 @@ function FlightTicketModal({
                   <span className="font-bold">{money(flightFeesTotal, currency)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-sm font-bold border-t-2 border-[var(--ink)] pt-2 text-[#185983]">
+              <div className="flex justify-between text-sm font-bold border-t-2 border-[var(--ink)] pt-2 text-[var(--ink)]">
                 <span>{t.totalPaid}</span>
                 <span>{money(totalFlightPaid, currency)}</span>
               </div>
             </div>
 
             {/* Check-in Instructions */}
-            <div className="p-3 bg-[#fffbeb] border-2 border-[#d97706] text-xs text-[#92400e] space-y-1">
+            <div className="p-3 bg-gray-50 border-2 border-[var(--ink)] text-xs text-[var(--ink)] font-medium space-y-1">
               <div className="font-bold uppercase">{t.checkinTitle}</div>
               <p>• {t.checkin1}</p>
               <p>• {t.checkin2}</p>
@@ -5520,7 +5898,7 @@ function FlightTicketModal({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            className="px-6 py-3 bg-[#185983] text-white font-bold uppercase text-xs md:text-sm tracking-wider border-2 border-[var(--ink)] shadow-[3px_3px_0_0_var(--ink)] hover:bg-[#0f3c59] cursor-pointer flex items-center gap-2"
+            className="px-6 py-3 bg-[var(--ink)] text-white font-bold uppercase text-xs md:text-sm tracking-wider border-2 border-[var(--ink)] shadow-[3px_3px_0_0_var(--ink)] hover:bg-black cursor-pointer flex items-center gap-2"
           >
             {t.downloadPdfBtn}
           </button>
@@ -5665,16 +6043,16 @@ function TripTicketModal({
         {/* Printable Voucher Container with unique ID */}
         <div id="trip-voucher-print-area" className="bg-white">
           {/* Top Tour Voucher Banner */}
-          <div className="bg-[#047857] text-white p-5 flex flex-wrap items-center justify-between gap-3 border-b-4 border-[var(--ink)]">
+          <div className="bg-[var(--ink)] text-white p-5 flex flex-wrap items-center justify-between gap-3 border-b-4 border-[var(--ink)]">
             <div>
-              <div className="text-[10px] uppercase font-bold tracking-[0.2em] text-[#a7f3d0]">
+              <div className="text-[10px] uppercase font-bold tracking-[0.2em] text-gray-300">
                 {t.agencyNotice}
               </div>
               <h2 className="text-xl sm:text-2xl font-bold uppercase tracking-wide mt-1 text-white">
                 🗺️ {t.title}
               </h2>
             </div>
-            <div className="bg-[#185983] text-white px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-2 border-white shadow-[2px_2px_0_0_#000]">
+            <div className="bg-black text-white px-3 py-1.5 text-xs font-bold uppercase tracking-wider border-2 border-white shadow-[2px_2px_0_0_#000]">
               ✓ {t.status}
             </div>
           </div>
@@ -5683,7 +6061,7 @@ function TripTicketModal({
           <div className="grid grid-cols-2 sm:grid-cols-4 bg-[#f1f5f9] border-b-2 border-[var(--ink)] text-center divide-x-2 divide-[var(--ink)]">
             <div className="p-3">
               <span className="block text-[10px] uppercase font-bold text-[var(--ink)]/60">{t.refLabel}</span>
-              <span className="text-base font-bold text-[#047857] tracking-wider">#{result.reference || result.id}</span>
+              <span className="text-base font-bold text-[var(--ink)] tracking-wider">#{result.reference || result.id}</span>
             </div>
             <div className="p-3">
               <span className="block text-[10px] uppercase font-bold text-[var(--ink)]/60">{t.destination}</span>
@@ -5702,7 +6080,7 @@ function TripTicketModal({
           <div className="p-5 sm:p-6 space-y-6 max-h-[68vh] overflow-y-auto">
             {/* Trip Overview */}
             <div className="border-2 border-[var(--ink)] bg-[#f8fafc] p-4 shadow-[3px_3px_0_0_var(--ink)] space-y-2 text-xs">
-              <div className="text-base font-bold uppercase text-[#047857]">{trip.title}</div>
+              <div className="text-base font-bold uppercase text-[var(--ink)]">{trip.title}</div>
               <div className="grid sm:grid-cols-2 gap-2 text-[var(--ink)]/80">
                 <div><strong>{t.dates}:</strong> {startDate} ➔ {standardReturnDate}</div>
                 <div><strong>{t.roomConfig}:</strong> Single: {rooms.single}, Double: {rooms.double}, Twin: {rooms.twin}</div>
@@ -5712,7 +6090,7 @@ function TripTicketModal({
             {/* Hotel Accommodations */}
             {trip.city_nights && trip.city_nights.length > 0 && (
               <div>
-                <h3 className="text-sm font-bold uppercase tracking-wider text-[#047857] mb-2 flex items-center gap-2">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--ink)] mb-2 flex items-center gap-2">
                   <Building2 className="w-4 h-4" /> {t.hotelSection}
                 </h3>
                 <div className="border-2 border-[var(--ink)] bg-white p-4 shadow-[3px_3px_0_0_var(--ink)] space-y-3">
@@ -5722,7 +6100,7 @@ function TripTicketModal({
                       <div key={c.city} className="border-b border-[var(--ink)]/15 pb-2 last:border-b-0 last:pb-0 text-xs">
                         <div className="flex justify-between items-center font-bold text-sm">
                           <span>{c.city} ({c.nights || 1} nights)</span>
-                          <span className="text-[#185983]">{h ? h.name : "Curated Hotel Partner"}</span>
+                          <span className="text-[var(--ink)]">{h ? h.name : "Curated Hotel Partner"}</span>
                         </div>
                         <div className="text-[var(--ink)]/70 mt-0.5">
                           Room: {h?.room_type || "Standard Architectural Room"} · Daily Breakfast Included · Voucher Validated
@@ -5737,7 +6115,7 @@ function TripTicketModal({
             {/* Add-ons & Excursions */}
             {trip.addons && trip.addons.some((a) => (addonQty[a.id] ?? 0) > 0) && (
               <div>
-                <h3 className="text-sm font-bold uppercase tracking-wider text-[#047857] mb-2 flex items-center gap-2">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--ink)] mb-2 flex items-center gap-2">
                   <Tag className="w-4 h-4" /> {t.addonsSection}
                 </h3>
                 <div className="border-2 border-[var(--ink)] bg-white p-4 shadow-[3px_3px_0_0_var(--ink)] space-y-1.5 text-xs">
@@ -5760,7 +6138,7 @@ function TripTicketModal({
                 <span>{t.grandTotal}</span>
                 <span className="font-bold">{result.grand_total.toFixed(2)} {result.currency || currency}</span>
               </div>
-              <div className="flex justify-between text-[#047857] font-bold">
+              <div className="flex justify-between text-[var(--ink)] font-bold">
                 <span>{t.paidAmount}</span>
                 <span>{paidNow.toFixed(2)} {result.currency || currency}</span>
               </div>
@@ -5783,7 +6161,7 @@ function TripTicketModal({
             </div>
 
             {/* Concierge & Support Contact */}
-            <div className="p-3 bg-[#ecfdf5] border-2 border-[#047857] text-xs text-[#065f46] space-y-1">
+            <div className="p-3 bg-gray-50 border-2 border-[var(--ink)] text-xs text-[var(--ink)] space-y-1">
               <div className="font-bold uppercase flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4" /> {t.contactTitle}
               </div>
@@ -5793,7 +6171,7 @@ function TripTicketModal({
             {/* QR Code / Security Stamp */}
             <div className="flex items-center justify-between border-2 border-dashed border-[var(--ink)] p-3 bg-white">
               <div className="text-[10px] text-[var(--ink)]/70 uppercase">
-                <span className="font-bold block text-xs text-[#047857]">Artchitectours Voucher Stamp</span>
+                <span className="font-bold block text-xs text-[var(--ink)]">Artchitectours Voucher Stamp</span>
                 Verified Architectural Tour Voucher · Secure Reservation Code #{result.reference || result.id}
               </div>
               <div className="w-12 h-12 bg-[var(--paleblue)] border-2 border-[var(--ink)] flex items-center justify-center font-bold text-[10px]">
@@ -5808,7 +6186,7 @@ function TripTicketModal({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            className="px-6 py-3 bg-[#047857] text-white font-bold uppercase text-xs md:text-sm tracking-wider border-2 border-[var(--ink)] shadow-[3px_3px_0_0_var(--ink)] hover:bg-[#065f46] cursor-pointer flex items-center gap-2"
+            className="px-6 py-3 bg-[var(--ink)] text-white font-bold uppercase text-xs md:text-sm tracking-wider border-2 border-[var(--ink)] shadow-[3px_3px_0_0_var(--ink)] hover:bg-black cursor-pointer flex items-center gap-2"
           >
             {t.downloadPdfBtn}
           </button>

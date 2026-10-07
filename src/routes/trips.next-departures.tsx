@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { Tag } from "lucide-react";
 import { PageFrame } from "@/components/site/PageFrame";
-import { fetchTrips } from "@/lib/api";
+import { fetchTrips, formatPriceWithSymbolAfter } from "@/lib/api";
+import type { Trip } from "@/components/site/TripCard";
 
 const MONTH_MAP: Record<string, number> = {
   ENE: 1, ENERO: 1, JAN: 1, JANUARY: 1,
@@ -84,11 +86,43 @@ function formatTripHeader(trip: { destination?: string; country?: string }) {
   return dest;
 }
 
-function formatPriceBadge(priceStr?: string) {
-  if (!priceStr) return "—";
-  const trimmed = priceStr.trim();
-  if (trimmed.toLowerCase().includes("request") || trimmed.toLowerCase().includes("petición")) return "A consultar";
-  return trimmed;
+function PriceBadge({ trip }: { trip: Trip }) {
+  if (!trip.price) return <span>—</span>;
+  const trimmed = trip.price.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower.includes("request") || lower.includes("petición") || lower.includes("demande")) {
+    return <span>{trimmed}</span>;
+  }
+
+  const currentFormatted = formatPriceWithSymbolAfter(trimmed);
+  const originalFormatted = trip.originalPrice ? formatPriceWithSymbolAfter(trip.originalPrice) : null;
+  const hasDiscount = Boolean(originalFormatted && originalFormatted !== currentFormatted);
+
+  return (
+    <div className="flex flex-col items-center justify-center text-center">
+      <div className="flex items-center gap-1.5 justify-center flex-wrap">
+        {hasDiscount && (
+          <span className="line-through opacity-75 text-xs sm:text-sm font-semibold tracking-normal text-red-100">
+            {originalFormatted}
+          </span>
+        )}
+        <span className="font-extrabold text-sm sm:text-base">
+          {currentFormatted}
+        </span>
+      </div>
+
+      {(trip.discountCode || trip.discountInfo) && (
+        <div className="mt-1 bg-white text-[var(--coral)] text-[10px] sm:text-xs font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full border border-white/40 shadow-sm flex items-center justify-center gap-1">
+          <Tag className="w-3 h-3 text-[var(--coral)] shrink-0" />
+          <span>
+            {trip.discountCode ? `CÓDIGO: ${trip.discountCode}` : ""}
+            {trip.discountCode && trip.discountInfo ? " · " : ""}
+            {trip.discountInfo ? trip.discountInfo : ""}
+          </span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function NextDepartures() {
@@ -121,17 +155,17 @@ function NextDepartures() {
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 </div>
-                <span
+                <div
                   className={
-                    "absolute -translate-y-1/2 z-10 whitespace-nowrap rounded-full bg-[var(--coral)] text-white font-extrabold text-sm sm:text-base px-4 py-2 sm:px-5 sm:py-2.5 shadow-lg tracking-wide " +
+                    "absolute -translate-y-1/2 z-10 whitespace-nowrap rounded-2xl bg-[var(--coral)] text-white font-extrabold text-sm sm:text-base px-4 py-2 sm:px-5 sm:py-2.5 shadow-lg tracking-wide " +
                     (side === "right"
                       ? "right-0 translate-x-1/2"
                       : "left-0 -translate-x-1/2")
                   }
                   style={{ top }}
                 >
-                  {formatPriceBadge(t.price)}
-                </span>
+                  <PriceBadge trip={t} />
+                </div>
               </div>
               <div className="bg-[var(--ink)] text-[var(--paper)] px-3 py-2.5 text-xs sm:text-sm font-bold uppercase tracking-wider text-center mt-auto leading-tight">
                 {t.dates}

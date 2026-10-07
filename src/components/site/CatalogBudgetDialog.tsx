@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createInquiry, fetchCmsForm, parseCmsOption, type CmsFormField } from "@/lib/api";
+import { Recaptcha, RECAPTCHA_SITE_KEY, type RecaptchaHandle } from "@/components/site/Recaptcha";
 
 // "Get My Budget" popup for Catalog Trips. Fields, labels, options and the data-protection
 // text come from Admin → Content → Trip Website → Forms → "Catalog Form" (form key
@@ -20,6 +21,9 @@ const COPY = {
   siteLanguage: "Spanish",
   // The site language as it may appear in the (possibly translated) Language options.
   siteLanguageAliases: ["spanish","espagnol","español"],
+  captchaLang: "es",
+  captchaRequired: "Por favor, confirme que no es un robot.",
+  captchaFailed: "La verificación reCAPTCHA ha fallado. Inténtelo de nuevo.",
 };
 
 const FALLBACK_FIELDS: CmsFormField[] = [
@@ -109,6 +113,8 @@ export function CatalogBudgetDialog({
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<RecaptchaHandle>(null);
 
   // Load the admin-managed form the first time the popup opens (site language).
   useEffect(() => {
@@ -122,6 +128,7 @@ export function CatalogBudgetDialog({
     if (open) {
       setSent(false);
       setError(null);
+      setCaptchaToken(null);
     }
   }, [open]);
 
@@ -129,6 +136,10 @@ export function CatalogBudgetDialog({
     e.preventDefault();
     const formEl = e.currentTarget;
     const form = new FormData(formEl);
+    if (RECAPTCHA_SITE_KEY && !captchaToken) {
+      setError(COPY.captchaRequired);
+      return;
+    }
     setSubmitting(true);
     setError(null);
 
@@ -158,13 +169,17 @@ export function CatalogBudgetDialog({
         message,
         language: String(form.get("language") ?? "") || COPY.siteLanguage,
         subscribeNewsletter: subscribe === "true" || subscribe === "on",
+        recaptchaToken: captchaToken ?? undefined,
       });
       setSent(true);
       formEl.reset();
     } catch (err) {
-      setError(err instanceof Error && err.message ? err.message : COPY.error);
+      const msg = err instanceof Error ? err.message : "";
+      setError(msg.includes("recaptcha") ? COPY.captchaFailed : msg || COPY.error);
     } finally {
       setSubmitting(false);
+      // A reCAPTCHA token is single-use, so every attempt needs a fresh check.
+      captchaRef.current?.reset();
     }
   }
 
@@ -243,6 +258,16 @@ export function CatalogBudgetDialog({
         ) : (
           <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {fields.filter((f) => f.fieldType !== "content").map(renderField)}
+
+            <Recaptcha
+              ref={captchaRef}
+              lang={COPY.captchaLang}
+              onChange={(token) => {
+                setCaptchaToken(token);
+                if (token) setError((e) => (e === COPY.captchaRequired ? null : e));
+              }}
+              className="sm:col-span-2"
+            />
 
             {error && (
               <div role="alert" className="sm:col-span-2 text-sm text-red-700 border border-red-700 px-3 py-2 font-bold">
