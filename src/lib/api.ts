@@ -645,12 +645,9 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
         : "On request";
 
   const isNiemeyerOrBrazil =
-    item.slug?.includes("niemeyer") ||
-    item.slug?.includes("brazilian-architecture") ||
-    item.slug?.includes("architectural-trip-to-brazil") ||
-    staticMatch?.slug?.includes("niemeyer") ||
-    staticMatch?.slug?.includes("brazilian-architecture") ||
-    staticMatch?.slug?.includes("architectural-trip-to-brazil");
+    (item.slug?.includes("niemeyer") || item.slug?.includes("brazilian-architecture")) &&
+    item.slug !== "architectural-trip-to-brazil" &&
+    staticMatch?.slug !== "architectural-trip-to-brazil";
 
   const finalPrice = isNiemeyerOrBrazil
     ? defaultPrice
