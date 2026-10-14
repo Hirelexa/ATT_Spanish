@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import hero from "@/assets/hero-architecture.jpg";
 import { PageFrame } from "@/components/site/PageFrame";
-import { BookingHelpDialog } from "@/components/site/BookingHelpDialog";
+import { NewsletterDialog } from "@/components/site/NewsletterDialog";
 import { MapSection } from "@/components/site/MapSection";
 import { CalendarGrid } from "@/components/site/CalendarGrid";
 import { BuildYourTripSection } from "@/components/site/BuildYourTripSection";
@@ -116,7 +116,7 @@ function Index() {
         )}
         <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/50" />
         <div className="absolute top-3 right-3 md:top-4 md:right-4 z-20">
-          <BookingHelpDialog trips={trips} />
+          <NewsletterDialog trips={trips} />
         </div>
         <div className="absolute inset-0 flex items-center justify-center">
           <h1 className="text-center text-white uppercase leading-[1.1] tracking-[-0.02em] font-extrabold px-6 max-w-4xl drop-shadow-[0_2px_18px_rgba(0,0,0,0.65)]">

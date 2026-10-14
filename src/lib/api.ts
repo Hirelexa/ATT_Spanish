@@ -2622,6 +2622,9 @@ export type CmsFormField = {
 export type CmsForm = {
   formKey: string;
   title?: string | null;
+  description?: string | null;
+  buttonText?: string | null;
+  successMessage?: string | null;
   fields: CmsFormField[];
 };
 
@@ -2631,6 +2634,9 @@ async function fetchCmsFormInternal(formKey: string, lang?: string): Promise<Cms
     const res = await apiFetch<{
       form_key: string;
       title?: string | null;
+      description?: string | null;
+      button_text?: string | null;
+      success_message?: string | null;
       fields: {
         name: string;
         label: string;
@@ -2642,6 +2648,9 @@ async function fetchCmsFormInternal(formKey: string, lang?: string): Promise<Cms
     return {
       formKey: res.form_key,
       title: res.title,
+      description: res.description,
+      buttonText: res.button_text,
+      successMessage: res.success_message,
       fields: (res.fields || []).map((f) => ({
         name: f.name,
         label: f.label,
