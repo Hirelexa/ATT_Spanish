@@ -171,7 +171,7 @@ function DatePickerButton({ trip }: { trip: Trip }) {
           className="absolute right-0 top-full mt-2 z-20 w-60 bg-[var(--paper)] text-[var(--ink)] border border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)] normal-case tracking-normal"
         >
           <div className="px-3.5 py-2.5 border-b border-[var(--ink)] text-xs tracking-[0.14em] uppercase font-bold">
-            Select a date
+            Seleccionar una fecha
           </div>
           <div className="max-h-52 overflow-y-auto">
             {departures.map((d) => (
@@ -184,7 +184,7 @@ function DatePickerButton({ trip }: { trip: Trip }) {
               >
                 <span className="font-bold">{formatShortDate(d.date)}</span>
                 <span className="text-xs uppercase tracking-[0.1em] text-[var(--ink)]/75 font-medium">
-                  {d.availableSlots} left
+                  {d.availableSlots} {d.availableSlots === 1 ? "plaza" : "plazas"}
                 </span>
               </Link>
             ))}
@@ -254,7 +254,7 @@ export function TripCard({ trip }: { trip: Trip }) {
             }
           />
         ))}
-        {trip.price && trip.price.trim().toLowerCase() !== "on request" && (
+        {trip.price && !/on request|a petici[oó]n|bajo petici[oó]n|sur demande/i.test(trip.price.trim()) && (
           <span className="absolute top-3 right-3 bg-[var(--coral)] text-[var(--paper)] border border-[var(--ink)] px-2.5 py-1 text-xs md:text-sm tracking-[0.14em] uppercase font-bold">
             {trip.price}
           </span>

@@ -429,7 +429,7 @@ export function formatTripDates(
     return staticDates!.trim();
   }
 
-  return "Dates on request";
+  return "Fechas a petición";
 }
 
 const KNOWN_DESTINATION_COORDS: Record<
@@ -586,6 +586,51 @@ function resolveTripCoords(
   return { lat: null, lng: null };
 }
 
+const SPANISH_TRIP_TITLES: Record<string, string> = {
+  "alvar-aalto-architecture": "Finlandia: Alvar Aalto",
+  "ancient-indian-architecture-chandigarh-le-corbusier": "Arquitectura india: Chandigarh y Le Corbusier",
+  "modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito": "Arquitectura japonesa: Metabolismo, Tadao Ando y Toyo Ito",
+  "spanish-architecture-catalan-modernism": "Arquitectura española: Modernismo catalán",
+  "dutch-architecture": "Arquitectura holandesa",
+  "cultural-activities": "Actividades culturales",
+};
+
+function normalizeCountryEs(rawCountry?: string | null): string {
+  if (!rawCountry) return "Mundial";
+  const trimmed = rawCountry.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "porcelana") return "China";
+  if (lower.includes("denmark") && lower.includes("sweden")) return "Dinamarca y Suecia";
+  if (lower.includes("copenhague") || lower.includes("dinamarca") || lower.includes("denmark")) return "Dinamarca";
+  if (lower.includes("glasgow") || lower.includes("edinburgh") || lower.includes("reino unido") || lower.includes("united kingdom")) return "Reino Unido";
+  if (lower.includes("oslo") || lower.includes("norway") || lower.includes("noruega")) return "Noruega";
+  if (lower.includes("marrocco") || lower.includes("marruecos") || lower.includes("morocco")) return "Marruecos";
+  if (lower.includes("chicago") || lower.includes("estados unidos") || lower.includes("ee. uu") || lower.includes("usa")) {
+    if (lower.includes("vancouver") || lower.includes("canad")) return "Estados Unidos y Canadá";
+    return "Estados Unidos";
+  }
+  if (lower.includes("seattle") && lower.includes("vancouver")) return "Estados Unidos y Canadá";
+  if (lower.includes("brasil") || lower.includes("brazil")) return "Brasil";
+  if (lower.includes("venice") || lower.includes("venecia") || lower.includes("milán") || lower.includes("milan") || lower.includes("italia") || lower.includes("roma")) return "Italia";
+  if (lower.includes("seville") || lower.includes("sevilla") || lower.includes("barcelona") || lower.includes("españa") || lower.includes("spain")) return "España";
+  if (lower.includes("helsinki") || lower.includes("finland")) return "Finlandia";
+  if (lower.includes("buenos aires") || lower.includes("argentina")) return "Argentina";
+  if (lower.includes("marsella") || lower.includes("francia") || lower.includes("france")) return "Francia";
+  if (lower.includes("tokio") || lower.includes("tokyo") || lower.includes("japón") || lower.includes("japan")) return "Japón";
+  if (lower.includes("indonesia") || lower.includes("indonésie")) return "Indonesia";
+  if (lower === "worldwide") return "Mundial";
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+function formatDurationEs(d?: string | null): string | undefined {
+  if (!d) return undefined;
+  return d
+    .replace(/\bdays\b/gi, "días")
+    .replace(/\bday\b/gi, "día")
+    .replace(/\bhours\b/gi, "horas")
+    .replace(/\bhour\b/gi, "hora");
+}
+
 // The map pin is derived from the trip's destination country (approximate centroid).
 // month/dates come straight from the backend (crud._trip_calendar_info), which
 // derives them from the trip's real Tour departures — never hardcoded here.
@@ -627,44 +672,31 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
   const resolvedLat = resolvedCoords.lat;
   const resolvedLng = resolvedCoords.lng;
   const resolvedCountry =
-    staticMatch?.country ?? (item.country || resolvedCoords.country || item.city || "Worldwide");
+    staticMatch?.country ?? (item.country || resolvedCoords.country || item.city || "Mundial");
   const resolvedContinent = item.continent ?? resolvedCoords.continent ?? undefined;
 
-  const lang = getSiteLang();
-  const defaultDestination =
-    lang === "es"
-      ? "Viaje de Arquitectura"
-      : lang === "fr"
-        ? "Voyage d'Architecture"
-        : "Architectural Trip";
-  const defaultPrice =
-    lang === "es"
-      ? "Bajo petición"
-      : lang === "fr"
-        ? "Sur demande"
-        : "On request";
+  const defaultDestination = "Viaje de Arquitectura";
+  const defaultPrice = "Bajo petición";
 
   const isNiemeyerOrBrazil =
     (item.slug?.includes("niemeyer") || item.slug?.includes("brazilian-architecture")) &&
     item.slug !== "architectural-trip-to-brazil" &&
     staticMatch?.slug !== "architectural-trip-to-brazil";
 
-  const finalPrice = isNiemeyerOrBrazil
+  let finalPrice = isNiemeyerOrBrazil
     ? defaultPrice
-    : item.price && item.price !== "On request" && item.price !== "A petición" && item.price !== "Sur demande"
+    : item.price && item.price !== "On request" && item.price !== "A petición" && item.price !== "Sur demande" && item.price !== "Bajo petición"
       ? item.price
-      : staticMatch?.price && staticMatch.price !== "On request" && staticMatch.price !== "A petición" && staticMatch.price !== "Sur demande"
+      : staticMatch?.price && staticMatch.price !== "On request" && staticMatch.price !== "A petición" && staticMatch.price !== "Sur demande" && staticMatch.price !== "Bajo petición"
         ? staticMatch.price
         : (metaValue(item.meta, "Price") ?? staticMatch?.price ?? defaultPrice);
 
-  const finalMonth = isNiemeyerOrBrazil
-    ? (lang === "es" ? "Fechas a petición" : lang === "fr" ? "Sur demande" : "Dates on request")
-    : month;
+  if (/on request|a petici[oó]n|bajo petici[oó]n|sur demande/i.test(finalPrice)) {
+    finalPrice = "Bajo petición";
+  }
 
-  const finalDates = isNiemeyerOrBrazil
-    ? (lang === "es" ? "Fechas a petición" : lang === "fr" ? "Sur demande" : "Dates on request")
-    : dates;
-
+  const finalMonth = isNiemeyerOrBrazil ? "Fechas a petición" : month;
+  const finalDates = isNiemeyerOrBrazil ? "Fechas a petición" : dates;
   const finalDepartures = isNiemeyerOrBrazil ? [] : departures;
   // Catalog trips stay offered on request even after a past edition, so they're never "Completed".
   const isCatalog = CATALOG_TRIP_SLUGS.has(item.slug);
@@ -694,11 +726,21 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
     staticMatch?.discountInfo ??
     undefined;
 
+  let resolvedDestination =
+    SPANISH_TRIP_TITLES[item.slug] ||
+    item.title ||
+    staticMatch?.destination ||
+    defaultDestination;
+
+  if (resolvedDestination && resolvedDestination.length > 0) {
+    resolvedDestination = resolvedDestination.charAt(0).toUpperCase() + resolvedDestination.slice(1);
+  }
+
   return {
     slug: item.slug,
     mapCategoryOverride: isCatalog ? "catalog" : undefined,
-    destination: item.title || staticMatch?.destination || defaultDestination,
-    country: resolvedCountry,
+    destination: resolvedDestination,
+    country: normalizeCountryEs(resolvedCountry),
     continent: resolvedContinent,
     image: fixImageUrl(item.heroImage),
     month: finalMonth,
@@ -710,11 +752,11 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
     discountCode: isNiemeyerOrBrazil ? undefined : extractedDiscountCode,
     discountInfo: isNiemeyerOrBrazil ? undefined : extractedDiscountInfo,
     status: isNiemeyerOrBrazil
-      ? (lang === "es" ? "Fechas a petición" : lang === "fr" ? "Sur demande" : "Dates on request")
+      ? "Fechas a petición"
       : isCatalog && status === "Completed"
         ? "Open"
         : status,
-    duration: staticMatch?.duration ?? metaValue(item.meta, "Duration"),
+    duration: formatDurationEs(staticMatch?.duration ?? metaValue(item.meta, "Duration")),
     participants: metaValue(item.meta, "Group size") ?? staticMatch?.participants,
     highlightsTag: metaValue(item.meta, "Category") ?? staticMatch?.highlightsTag,
     program: staticMatch?.program ?? [],
@@ -958,7 +1000,7 @@ const MAP_COMPLETED_SLUGS: readonly string[] = [
 // display order.
 export const CATALOG_TRIPS_BY_REGION: ReadonlyArray<{ region: string; slugs: readonly string[] }> = [
   {
-    region: "European Architecture",
+    region: "Arquitectura Europea",
     slugs: [
       "alvar-aalto-architecture", // Finland: Alvar Aalto (on request; destination record, see below)
       "dutch-architecture",
@@ -973,7 +1015,7 @@ export const CATALOG_TRIPS_BY_REGION: ReadonlyArray<{ region: string; slugs: rea
     ],
   },
   {
-    region: "Mediterranean-European Architecture",
+    region: "Arquitectura mediterránea-europea",
     slugs: [
       "spanish-architecture-catalan-modernism",
       "cultural-activities",
@@ -983,7 +1025,7 @@ export const CATALOG_TRIPS_BY_REGION: ReadonlyArray<{ region: string; slugs: rea
     ],
   },
   {
-    region: "America",
+    region: "América",
     slugs: [
       "new-york-architecture",
       "brazilian-architecture-niemeyer",
@@ -993,7 +1035,7 @@ export const CATALOG_TRIPS_BY_REGION: ReadonlyArray<{ region: string; slugs: rea
     ],
   },
   {
-    region: "Asia and Oceania",
+    region: "Asia y Oceanía",
     slugs: [
       "ancient-indian-architecture-chandigarh-le-corbusier",
       "modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito",
@@ -1001,7 +1043,7 @@ export const CATALOG_TRIPS_BY_REGION: ReadonlyArray<{ region: string; slugs: rea
     ],
   },
   {
-    region: "Africa and Middle East",
+    region: "África y Medio Oriente",
     slugs: ["dubai-abu-dhabi-architecture-buildings"],
   },
 ];
@@ -1026,26 +1068,27 @@ export function isCatalogTrip(trip: { slug?: string; mapCategoryOverride?: strin
 const CATALOG_DESTINATION_SLUGS: ReadonlySet<string> = new Set(["alvar-aalto-architecture"]);
 
 function catalogDestinationToTrip(d: Destination): Trip {
-  const lang = getSiteLang();
-  const onRequest =
-    lang === "es" ? "Fechas a petición" : lang === "fr" ? "Sur demande" : "Dates on request";
+  const onRequest = "Fechas a petición";
   const lat = d.latitude ?? null;
   const lng = d.longitude ?? null;
+  const destName = d.slug === "alvar-aalto-architecture" ? "Finlandia: Alvar Aalto" : (SPANISH_TRIP_TITLES[d.slug] || d.name);
+  const countryName = d.slug === "alvar-aalto-architecture" ? "Finlandia" : normalizeCountryEs(d.country);
   return {
     slug: d.slug,
-    destination: d.name,
-    country: d.country,
-    continent: d.continent,
+    destination: destName,
+    country: countryName,
+    continent: d.slug === "alvar-aalto-architecture" ? "Arquitectura Europea" : d.continent,
     image: d.image,
     month: onRequest,
     dates: onRequest,
-    price: "On request",
+    price: "Bajo petición",
     status: "Open",
     departures: [],
     lat,
     lng,
     map: lat != null && lng != null ? latLngToMapPercent(lat, lng) : undefined,
     mapCategoryOverride: "catalog",
+    priceUnit: "por persona",
   };
 }
 
