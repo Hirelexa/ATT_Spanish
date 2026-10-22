@@ -1814,6 +1814,9 @@ export interface MotTrip {
   pre_night_price_per_person: number;
   booking_conditions: string[];
   cancellation_terms: string[];
+  transportation?: string | null;
+  included?: string[];
+  not_included?: string[];
   packages?: MotPackage[];
   duration_flex_days?: number;
   extra_night_land_price_per_person?: number;
@@ -2326,6 +2329,7 @@ export interface MotCheckoutPayload {
   privacy_consent?: boolean;
   discount_code?: string;
   promotion_password?: string;
+  language?: string;
   authToken?: string;
 }
 
@@ -2532,9 +2536,10 @@ export type CmsSection = {
 
 /** Parsed shape of CmsSection.mediaJson for the home hero. */
 export type HeroMedia = {
-  mode: "image" | "video" | "videos";
-  /** Resolved media URLs. "image"/"video" use items[0]; "videos" uses items[0..2]. */
+  mode: "image" | "images" | "video" | "videos";
+  /** Resolved media URLs. "image"/"video" use items[0]; "images"/"videos" use items[0..2]. */
   items: string[];
+  links?: string[];
 };
 
 /**
@@ -2546,18 +2551,23 @@ export function parseHeroMedia(section: CmsSection | undefined): HeroMedia {
   const fallback: HeroMedia = {
     mode: "image",
     items: section?.imageUrl ? [section.imageUrl] : [],
+    links: [],
   };
   if (!section?.mediaJson) return fallback;
   try {
-    const raw = JSON.parse(section.mediaJson) as { mode?: string; items?: unknown };
-    const mode = raw.mode === "video" || raw.mode === "videos" ? raw.mode : "image";
+    const raw = JSON.parse(section.mediaJson) as { mode?: string; items?: unknown; links?: unknown };
+    const mode = ["image", "images", "video", "videos"].includes(raw.mode as any) ? (raw.mode as any) : "image";
     const urls = Array.isArray(raw.items)
       ? raw.items
           .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
           .map((u) => fixImageUrl(u) as string)
       : [];
+    const links = Array.isArray(raw.links)
+      ? raw.links.map((l) => (typeof l === "string" ? l.trim() : ""))
+      : [];
     if (urls.length === 0) return fallback;
-    return { mode, items: mode === "videos" ? urls.slice(0, 3) : urls.slice(0, 1) };
+    const max = (mode === "videos" || mode === "images") ? 3 : 1;
+    return { mode, items: urls.slice(0, max), links: links.slice(0, max) };
   } catch {
     return fallback;
   }

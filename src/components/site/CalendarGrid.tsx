@@ -79,6 +79,7 @@ function SpotlightCard({
   overrideLink,
   overrideImage,
   overrideTitle,
+  overrideSubtitle,
 }: {
   trip: Trip;
   delay: number;
@@ -86,9 +87,11 @@ function SpotlightCard({
   overrideLink?: string;
   overrideImage?: string | null;
   overrideTitle?: string | null;
+  overrideSubtitle?: string | null;
 }) {
   const displayImage = overrideImage || trip.image;
   const displayTitle = overrideTitle || trip.destination;
+  const displaySubtitle = overrideSubtitle || trip.country;
 
   const content = (
     <>
@@ -103,7 +106,7 @@ function SpotlightCard({
       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent transition-colors duration-500" />
       <div className="absolute inset-x-0 bottom-0 p-4 md:p-6 text-[var(--paper)]">
         <span className="text-xs md:text-sm tracking-[0.14em] uppercase font-bold text-white/90 block mb-1">
-          {trip.country}
+          {displaySubtitle}
         </span>
         <h3 className="text-base md:text-xl font-extrabold uppercase leading-tight tracking-tight text-white drop-shadow-sm transition-transform duration-500 ease-out group-hover:-translate-y-0.5">
           {displayTitle}
@@ -118,6 +121,14 @@ function SpotlightCard({
   if (overrideLink && (overrideLink.startsWith("http") || overrideLink.startsWith("//"))) {
     return (
       <a href={overrideLink} target="_blank" rel="noreferrer" style={style} className={className2}>
+        {content}
+      </a>
+    );
+  }
+
+  if (overrideLink && overrideLink.startsWith("/")) {
+    return (
+      <a href={overrideLink} style={style} className={className2}>
         {content}
       </a>
     );
@@ -360,8 +371,12 @@ function MonthCard({
 
 export type CalendarGridCopy = {
   scheduledMarquee?: string;
+  scheduledMarqueeAnimation?: string;
+  scheduledMarqueeLink?: string;
+  contactLinkUrl?: string;
   scheduledHeading?: string;
   scheduledSubtitle?: string;
+  scheduledNotice?: string;
   proposedHeading?: string;
   proposedSubtitle?: string;
   proposedFooter?: string;
@@ -373,6 +388,8 @@ export type CalendarGridCopy = {
   viewAllTripsLabel?: string;
   upcomingScheduleLabel?: string;
   tripsUnitLabel?: string;
+  hiddenPastTripsLabel?: string;
+  hidePastTripsLabel?: string;
 };
 
 export function CalendarGrid({
@@ -386,11 +403,22 @@ export function CalendarGrid({
   copy?: CalendarGridCopy;
   afterScheduled?: ReactNode;
 }) {
+  const [showPastTrips, setShowPastTrips] = useState(false);
   const { hovered, setHovered } = useMapHighlight();
-  const marqueeText = copy.scheduledMarquee || TOP;
+  const isFastDisabled =
+    copy.scheduledMarquee === "" ||
+    copy.scheduledMarquee === "disabled" ||
+    copy.scheduledMarqueeAnimation === "disabled";
+  const isFastPaused = copy.scheduledMarqueeAnimation === "paused";
+  const fastText = !isFastDisabled ? (copy.scheduledMarquee || TOP) : null;
+  const fastLink = copy.scheduledMarqueeLink;
   const scheduledHeading = copy.scheduledHeading || "Paquetes De Viajes Programados";
   const scheduledSubtitle =
     copy.scheduledSubtitle || "Las mejores destinos de arquitectura en todo el mundo";
+  const scheduledNotice =
+    copy.scheduledNotice || "Contáctenos para información sobre los viajes abiertos actuales";
+  const hiddenPastTripsLabel = copy.hiddenPastTripsLabel || "Viajes Pasados Ocultos";
+  const hidePastTripsLabel = copy.hidePastTripsLabel || "Ocultar Viajes Pasados";
   const proposedHeading = copy.proposedHeading || "Viajes De Arquitectura Propuestos";
   const proposedSubtitle = copy.proposedSubtitle || "Itinerarios seleccionados que estamos planificando";
   const proposedFooter =
@@ -540,21 +568,35 @@ export function CalendarGrid({
   ];
 
   const matchedSlugs = new Set<string>();
+  const DEFAULT_PROPOSED_ITEMS = [
+    { title: "Ver Catálogo de Viajes", subtitle: "Catálogo", linkUrl: "/trips", imageUrl: "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1200&q=80" },
+    { title: "Compromiso CO₂", subtitle: "Sostenibilidad", linkUrl: "/about#csr", imageUrl: "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80" },
+    { title: "Travel CLUB", subtitle: "CLUB Viajes de Arquitectura", linkUrl: "/club", imageUrl: "https://images.unsplash.com/photo-1541888946425-d0fbb186c5f7?auto=format&fit=crop&w=1200&q=80" },
+    { title: "RESEÑAS", subtitle: "Opiniones de Clientes", linkUrl: "/about#reviews", imageUrl: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80" },
+  ];
+
   const proposedResolved: {
     trip: Trip;
     overrideLink?: string;
     overrideImage?: string | null;
     overrideTitle?: string | null;
+    overrideSubtitle?: string | null;
   }[] = [];
 
   const cmsItems = copy.proposedItems || [];
 
   for (let i = 0; i < 4; i++) {
     const item = cmsItems[i];
-    const linkUrl = item?.linkUrl || copy.proposedLinks?.[i] || "";
+    const def = DEFAULT_PROPOSED_ITEMS[i];
+    const linkUrl = item?.linkUrl || copy.proposedLinks?.[i] || def.linkUrl;
+    const isPlaceholderTitle = !item?.title || item.title.toLowerCase().startsWith("image ");
+    const itemTitle = isPlaceholderTitle ? def.title : item.title;
+    const itemSubtitle = item?.subtitle || def.subtitle;
+    const itemImage = item?.imageUrl || def.imageUrl;
+
     let matchedTrip: Trip | undefined;
 
-    if (linkUrl) {
+    if (linkUrl && !linkUrl.startsWith("/") && !linkUrl.startsWith("http")) {
       const targetSlug = extractSlug(linkUrl).toLowerCase();
       matchedTrip =
         trips.find((t) => t.slug.toLowerCase() === targetSlug) ??
@@ -583,23 +625,134 @@ export function CalendarGrid({
     }
 
     if (!matchedTrip) {
-      matchedTrip = trips.find((t) => !matchedSlugs.has(t.slug)) || trips[0];
+      matchedTrip = trips.find((t) => !matchedSlugs.has(t.slug)) || trips[i % (trips.length || 1)] || {
+        slug: `proposed-${i}`,
+        destination: itemTitle,
+        country: itemSubtitle,
+        image: itemImage,
+        dates: "",
+        days: "",
+        price: "",
+      } as Trip;
     }
 
-    if (matchedTrip) {
+    if (matchedTrip?.slug) {
       matchedSlugs.add(matchedTrip.slug);
-      const isPlaceholderTitle = !item?.title || item.title.toLowerCase().startsWith("image ");
-      proposedResolved.push({
-        trip: matchedTrip,
-        overrideLink: linkUrl || undefined,
-        overrideImage: item?.imageUrl || null,
-        overrideTitle: isPlaceholderTitle ? null : item?.title,
-      });
+    }
+
+    proposedResolved.push({
+      trip: matchedTrip,
+      overrideLink: linkUrl || undefined,
+      overrideImage: itemImage,
+      overrideTitle: itemTitle,
+      overrideSubtitle: itemSubtitle,
+    });
+  }
+
+  const renderNotice = () => {
+    if (!scheduledNotice) return null;
+    const match = scheduledNotice.match(/^(contact us|contáctenos|contáctanos|contactez-nous)(.*)/i);
+    if (match) {
+      return (
+        <>
+          <a href={copy.contactLinkUrl || "/contact"} className="underline hover:text-[var(--coral)] transition-colors">
+            {match[1]}
+          </a>
+          {match[2]}
+        </>
+      );
+    }
+    const idx = scheduledNotice.toLowerCase().indexOf(contactUsLabel.toLowerCase());
+    if (idx !== -1) {
+      const before = scheduledNotice.slice(0, idx);
+      const matched = scheduledNotice.slice(idx, idx + contactUsLabel.length);
+      const after = scheduledNotice.slice(idx + contactUsLabel.length);
+      return (
+        <>
+          {before}
+          <a href={copy.contactLinkUrl || "/contact"} className="underline hover:text-[var(--coral)] transition-colors">
+            {matched}
+          </a>
+          {after}
+        </>
+      );
+    }
+    return (
+      <a href={copy.contactLinkUrl || "/contact"} className="underline hover:text-[var(--coral)] transition-colors">
+        {scheduledNotice}
+      </a>
+    );
+  };
+
+  const COMPLETED_SLUGS = new Set([
+    "architecture-trip-to-dubai-and-abu-dhabi",
+    "architecture-trip-andalusia",
+    "trip-of-architecture-and-design-milan",
+    "venice-art-biennale-architecture-2024",
+    "study-trip-to-copenhagen-2023",
+    "workshop-for-architectours-in-venice-2023",
+    "architecture-trip-to-oslo-norway",
+    "architectural-trip-to-seattle-and-vancouver",
+    "architecture-trip-to-andalusia-an-architecture-of-the-senses",
+    "milan-salone-del-mobile",
+    "venice-biennale-architecture-2025",
+    "professional-architectural-trip-to-barcelona-uia-congress-special-architectural-tours",
+    "hello-world",
+    "spanish-architecture-catalan-modernism",
+  ]);
+
+  const isPastEntry = (entry: MonthEntry) => {
+    if (entry.trip.mapCategoryOverride === "completed") return true;
+    if (entry.trip.slug && COMPLETED_SLUGS.has(entry.trip.slug)) return true;
+    const s = (entry.trip.status || "").trim().toLowerCase();
+    if (
+      s === "completed" ||
+      s === "complete" ||
+      s === "past" ||
+      s === "archived" ||
+      s === "finalizado" ||
+      s === "completado"
+    )
+      return true;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return entry.date.getTime() < today.getTime();
+  };
+
+  const resolveMonthEntries = (year: number, month: number): MonthEntry[] => {
+    const all = entriesByKey.get(`${year}-${month}`) || entriesByMonth.get(month) || [];
+    if (showPastTrips) return all;
+    return all.filter((e) => !isPastEntry(e));
+  };
+
+  const pastTripsList: Trip[] = [];
+  const seenPastSlugs = new Set<string>();
+
+  for (const list of entriesByKey.values()) {
+    for (const entry of list) {
+      if (isPastEntry(entry) && !seenPastSlugs.has(entry.trip.slug)) {
+        seenPastSlugs.add(entry.trip.slug);
+        pastTripsList.push(entry.trip);
+      }
     }
   }
 
-  const resolveMonthEntries = (year: number, month: number): MonthEntry[] =>
-    entriesByKey.get(`${year}-${month}`) || entriesByMonth.get(month) || [];
+  for (const t of sourceTrips) {
+    if (!t || seenPastSlugs.has(t.slug)) continue;
+    const s = (t.status || "").trim().toLowerCase();
+    if (
+      s === "completed" ||
+      s === "past" ||
+      s === "archived" ||
+      s === "finalizado" ||
+      s === "completado" ||
+      COMPLETED_SLUGS.has(t.slug) ||
+      t.mapCategoryOverride === "completed"
+    ) {
+      seenPastSlugs.add(t.slug);
+      pastTripsList.push(t);
+    }
+  }
 
   const buildSectionMonths = (year: number, monthIdxs: number[]) =>
     monthIdxs.map((month) => ({
@@ -629,21 +782,60 @@ export function CalendarGrid({
           {scheduledHeading}
         </h2>
         <p className="mt-3 text-sm md:text-base uppercase tracking-[0.12em]">{scheduledSubtitle}</p>
-        <p className="mt-2 text-[11px] tracking-[0.22em] uppercase">
-          <a href="/contact" className="underline">
-            {contactUsLabel}
-          </a>{" "}
-          para información sobre los viajes abiertos actuales
+        <p className="mt-2 text-[11px] tracking-[0.22em] uppercase font-mono">
+          {renderNotice()}
         </p>
+
+        {pastTripsList.length > 0 && (
+          <div className="mt-5 flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => setShowPastTrips((prev) => !prev)}
+              className={`inline-flex items-center gap-2 px-5 py-2.5 border border-[var(--ink)] text-xs md:text-sm font-mono font-extrabold uppercase tracking-[0.2em] transition-all cursor-pointer shadow-xs active:scale-95 ${
+                showPastTrips
+                  ? "bg-[var(--ink)] text-white"
+                  : "bg-white hover:bg-[var(--paleblue)]/50 text-[var(--ink)]"
+              }`}
+            >
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${showPastTrips ? "bg-[var(--coral)]" : "bg-neutral-400"}`}
+              />
+              <span>
+                {showPastTrips
+                  ? hidePastTripsLabel
+                  : `${hiddenPastTripsLabel} (${pastTripsList.length})`}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Marquee ticker */}
-      <div className="border-b border-[var(--ink)] overflow-hidden bg-[var(--paper)] h-[48px] md:h-[56px] flex items-center">
-        <div className="marquee-fast text-[14px] md:text-[16px] tracking-[0.22em] uppercase font-bold">
-          <span>{marqueeText} </span>
-          <span aria-hidden>{marqueeText} </span>
-        </div>
-      </div>
+      {fastText && (
+        fastLink ? (
+          <a href={fastLink} className="block no-underline">
+            <div className="border-b border-[var(--ink)] overflow-hidden bg-[var(--paper)] h-[48px] md:h-[56px] flex items-center cursor-pointer hover:opacity-95">
+              <div
+                className="marquee-fast text-[14px] md:text-[16px] tracking-[0.22em] uppercase font-bold text-[var(--ink)]"
+                style={isFastPaused ? { animation: "none", animationPlayState: "paused" } : undefined}
+              >
+                <span>{fastText} </span>
+                <span aria-hidden>{fastText} </span>
+              </div>
+            </div>
+          </a>
+        ) : (
+          <div className="border-b border-[var(--ink)] overflow-hidden bg-[var(--paper)] h-[48px] md:h-[56px] flex items-center">
+            <div
+              className="marquee-fast text-[14px] md:text-[16px] tracking-[0.22em] uppercase font-bold text-[var(--ink)]"
+              style={isFastPaused ? { animation: "none", animationPlayState: "paused" } : undefined}
+            >
+              <span>{fastText} </span>
+              <span aria-hidden>{fastText} </span>
+            </div>
+          </div>
+        )
+      )}
 
       {/* CHRONOLOGICAL CALENDAR MONTH GRID */}
       {hasScheduled ? (
@@ -710,6 +902,55 @@ export function CalendarGrid({
         </div>
       )}
 
+      {/* Hidden Past Trips Shelf */}
+      {showPastTrips && pastTripsList.length > 0 && (
+        <div className="border-b border-[var(--ink)] bg-[#f4f1ea]">
+          <div className="px-6 md:px-10 py-6 border-b border-[var(--ink)]/40 flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h3 className="text-xl md:text-2xl font-bold uppercase tracking-tight text-[var(--ink)]">
+                {hiddenPastTripsLabel}
+              </h3>
+              <p className="text-xs uppercase font-mono tracking-wider text-[var(--ink)]/70">
+                Salidas arquitectónicas pasadas y archivadas
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold uppercase px-3 py-1 bg-black text-white tracking-[0.16em]">
+              {pastTripsList.length} completado
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 border-l border-[var(--ink)] bg-[var(--paper)]">
+            {pastTripsList.map((trip) => (
+              <Link
+                key={trip.slug}
+                to="/trips/$slug"
+                params={{ slug: trip.slug }}
+                className="group relative flex flex-col border-r border-b border-[var(--ink)] bg-[var(--paper)] overflow-hidden"
+              >
+                <div className="relative aspect-[4/3] overflow-hidden bg-neutral-200">
+                  <img
+                    src={trip.image}
+                    alt={trip.destination}
+                    loading="lazy"
+                    className="w-full h-full object-cover grayscale contrast-125 transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <span className="absolute top-2.5 left-2.5 z-10 bg-black text-white border border-white/80 text-[9px] font-mono font-bold tracking-[0.18em] uppercase px-2 py-0.5 shadow-md">
+                    COMPLETADO
+                  </span>
+                </div>
+                <div className="p-3 bg-[var(--paper)] group-hover:bg-[var(--coral)] group-hover:text-white transition-colors duration-200 border-t border-[var(--ink)]">
+                  <p className="text-xs font-mono uppercase tracking-wider text-[var(--ink)]/60 group-hover:text-white/80">
+                    {trip.country}
+                  </p>
+                  <p className="text-sm font-extrabold uppercase tracking-tight truncate">
+                    {trip.destination}
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
       {afterScheduled}
 
       {/* Spacer band */}
@@ -741,6 +982,7 @@ export function CalendarGrid({
                 overrideLink={proposedResolved[0].overrideLink}
                 overrideImage={proposedResolved[0].overrideImage}
                 overrideTitle={proposedResolved[0].overrideTitle}
+                overrideSubtitle={proposedResolved[0].overrideSubtitle}
                 className="aspect-[4/3] md:aspect-auto md:h-[420px] md:w-2/3 border-b md:border-b-0 md:border-r border-[var(--ink)]"
               />
               <SpotlightCard
@@ -749,6 +991,7 @@ export function CalendarGrid({
                 overrideLink={proposedResolved[1].overrideLink}
                 overrideImage={proposedResolved[1].overrideImage}
                 overrideTitle={proposedResolved[1].overrideTitle}
+                overrideSubtitle={proposedResolved[1].overrideSubtitle}
                 className="aspect-[4/3] md:aspect-auto md:h-[420px] md:w-1/3"
               />
             </div>
@@ -761,6 +1004,7 @@ export function CalendarGrid({
                   overrideLink={proposedResolved[2].overrideLink}
                   overrideImage={proposedResolved[2].overrideImage}
                   overrideTitle={proposedResolved[2].overrideTitle}
+                overrideSubtitle={proposedResolved[2].overrideSubtitle}
                   className="aspect-[4/3] md:aspect-auto md:h-[420px] md:w-1/3 border-b md:border-b-0 md:border-r border-[var(--ink)]"
                 />
                 <SpotlightCard
@@ -769,6 +1013,7 @@ export function CalendarGrid({
                   overrideLink={proposedResolved[3].overrideLink}
                   overrideImage={proposedResolved[3].overrideImage}
                   overrideTitle={proposedResolved[3].overrideTitle}
+                overrideSubtitle={proposedResolved[3].overrideSubtitle}
                   className="aspect-[4/3] md:aspect-auto md:h-[420px] md:w-2/3"
                 />
               </div>

@@ -89,8 +89,9 @@ function toTripShape(m: MotTrip): Trip {
       [h.title, h.description].filter(Boolean).join(" — "),
     ),
     hotels: m.city_nights.map((c) => `${c.nights} ${c.nights === 1 ? "noche" : "noches"} en ${c.city}`),
-    included: [],
-    notIncluded: [],
+    included: m.included ?? [],
+    notIncluded: m.not_included ?? [],
+    transport: m.transportation ? [{ mode: m.transportation, departureCity: m.destination ?? "" }] : [],
     bookingConditions: m.booking_conditions ?? [],
     cancellation: m.cancellation_terms ?? [],
     addons: m.addons.map((a) => `${a.title}: ${m.currency} ${Math.round(a.price)}`),
@@ -169,6 +170,7 @@ function MotLanding() {
         maxPax={trip.max_pax}
         activityLevel={trip.activity_level}
         cityNights={trip.city_nights}
+        transportation={trip.transportation ?? undefined}
         onCustomizeClick={goBook}
       />
 
