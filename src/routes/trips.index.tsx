@@ -2,8 +2,10 @@ import { useState, useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { SlidersHorizontal, Search, RotateCcw, X } from "lucide-react";
 import { PageFrame } from "@/components/site/PageFrame";
+import { MapSection } from "@/components/site/MapSection";
+import { MapHighlightProvider } from "@/components/site/MapHighlightContext";
 import { TripCard, type Trip } from "@/components/site/TripCard";
-import { fetchTrips, fetchDestinations, isCatalogTrip } from "@/lib/api";
+import { fetchTrips, fetchDestinations, fetchMapTrips, fetchCmsPage, getCmsSection, isCatalogTrip } from "@/lib/api";
 import { groupTripsByRegion, normalizeContinent } from "@/lib/regions";
 import { usePageZoom } from "@/lib/usePageZoom";
 
@@ -12,8 +14,13 @@ type TripsSearch = { region?: string };
 export const Route = createFileRoute("/trips/")({
   staleTime: 0,
   loader: async () => {
-    const [trips, destinations] = await Promise.all([fetchTrips(), fetchDestinations()]);
-    return { trips, destinations };
+    const [trips, destinations, mapTrips, tripsCms] = await Promise.all([
+      fetchTrips(),
+      fetchDestinations(),
+      fetchMapTrips(),
+      fetchCmsPage("trips").catch(() => null),
+    ]);
+    return { trips, destinations, mapTrips, tripsCms };
   },
   validateSearch: (search: Record<string, unknown>): TripsSearch => ({
     region: typeof search.region === "string" ? search.region : undefined,
@@ -68,7 +75,33 @@ function parsePriceNumber(priceStr?: string | null): number {
 
 function TripsIndex() {
   usePageZoom();
-  const { trips: allTrips, destinations } = Route.useLoaderData();
+  const { trips: allTrips, destinations, mapTrips, tripsCms } = Route.useLoaderData();
+  const mapLabelsSec = getCmsSection(tripsCms, "map_labels");
+  const mapMarqueeTop = getCmsSection(tripsCms, "map_marquee_top");
+  const mapMarqueeBottom = getCmsSection(tripsCms, "map_marquee_bottom");
+
+  const customMapLabels = useMemo(() => {
+    let parsed: Record<string, string> = {};
+    if (mapLabelsSec?.body) {
+      try {
+        parsed = JSON.parse(mapLabelsSec.body);
+      } catch {
+        // Not JSON
+      }
+    }
+    return {
+      filterZoom: mapLabelsSec?.title || parsed.filterZoom,
+      scheduleTrip: mapLabelsSec?.subtitle || parsed.scheduleTrip,
+      all: parsed.all,
+      finish: parsed.finish,
+      otherTrips: parsed.otherTrips,
+      customizeBook: parsed.customizeBook,
+      reset: parsed.reset,
+      europe: parsed.europe,
+      americas: parsed.americas,
+      asiaMe: parsed.asiaMe,
+    };
+  }, [mapLabelsSec]);
   const { region: regionSlug } = Route.useSearch();
 
   const [showFilters, setShowFilters] = useState(false);
@@ -178,6 +211,19 @@ function TripsIndex() {
 
   return (
     <PageFrame>
+      <MapHighlightProvider>
+        <MapSection
+          trips={mapTrips || []}
+          labels={customMapLabels}
+          topMarquee={mapMarqueeTop?.title !== undefined ? mapMarqueeTop.title : undefined}
+          topAnimation={mapMarqueeTop?.subtitle ?? undefined}
+          topLink={mapMarqueeTop?.imageUrl ?? undefined}
+          bottomMarquee={mapMarqueeBottom?.title !== undefined ? mapMarqueeBottom.title : undefined}
+          bottomAnimation={mapMarqueeBottom?.subtitle ?? undefined}
+          bottomLink={mapMarqueeBottom?.imageUrl ?? undefined}
+        />
+      </MapHighlightProvider>
+
       <section id="destinations">
         {/* Top Header Row */}
         <div className="px-6 md:px-10 py-6 md:py-8 border-b border-[var(--ink)] flex items-center justify-between flex-wrap gap-4 bg-[var(--paper)]">

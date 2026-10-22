@@ -50,6 +50,26 @@ function Index() {
   const heroTitle = heroSection?.title || HERO_FALLBACK_TITLE;
   const heroMedia = parseHeroMedia(heroSection);
   const heroImage = heroMedia.items[0] || hero;
+  const headerMarquee = getCmsSection(cmsPage, "header_marquee");
+
+  let heroStyle: {
+    fontSize?: string;
+    fontWeight?: string;
+    fontStyle?: string;
+    textTransform?: "uppercase" | "capitalize" | "none" | "lowercase";
+    textAlign?: "center" | "left" | "right";
+    textColor?: string;
+    subtitleSize?: string;
+    subtitleColor?: string;
+    ctaText?: string;
+    ctaLink?: string;
+  } = {};
+
+  try {
+    if (heroSection?.body && heroSection.body.trim().startsWith("{")) {
+      heroStyle = JSON.parse(heroSection.body);
+    }
+  } catch {}
   const mapMarqueeTop = getCmsSection(cmsPage, "map_marquee_top");
   const mapMarqueeBottom = getCmsSection(cmsPage, "map_marquee_bottom");
   const scheduled = getCmsSection(cmsPage, "scheduled_packages");
@@ -71,63 +91,139 @@ function Index() {
     : undefined;
 
   return (
-    <PageFrame navCollapsible={false}>
+    <PageFrame
+      navCollapsible={false}
+      marqueeMessage={headerMarquee?.title !== undefined ? headerMarquee.title : undefined}
+      marqueeAnimation={headerMarquee?.subtitle ?? undefined}
+      marqueeLink={headerMarquee?.imageUrl ?? undefined}
+    >
       <section className="relative w-full flex-1 min-h-[560px] sm:min-h-[640px] lg:min-h-[720px] overflow-hidden border-b border-[var(--ink)]">
-        {heroMedia.mode === "videos" ? (
+        {heroMedia.mode === "videos" || heroMedia.mode === "images" ? (
           <div className="absolute inset-0 grid grid-cols-1 md:grid-cols-3">
             {[0, 1, 2].map((i) => {
               const src = heroMedia.items[i] ?? heroMedia.items[0];
+              const slotLink = heroMedia.links?.[i];
+              const mediaElement = heroMedia.mode === "videos" ? (
+                src ? (
+                  <video
+                    className="absolute inset-0 w-full h-full object-cover"
+                    src={src}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                  />
+                ) : (
+                  <img src={hero} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                )
+              ) : (
+                <img
+                  src={src || hero}
+                  alt="Edificio de arquitectura"
+                  className="absolute inset-0 w-full h-full object-cover"
+                />
+              );
+
               return (
                 <div
                   key={i}
                   className="relative h-full overflow-hidden border-[var(--ink)] md:border-r md:last:border-r-0"
                 >
-                  {src ? (
-                    <video
-                      className="absolute inset-0 w-full h-full object-cover"
-                      src={src}
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
+                  {mediaElement}
+                  {slotLink && (
+                    <a
+                      href={slotLink}
+                      className="absolute inset-0 z-10 cursor-pointer"
+                      aria-label={`View hero link ${i + 1}`}
                     />
-                  ) : (
-                    <img src={hero} alt="" className="absolute inset-0 w-full h-full object-cover" />
                   )}
                 </div>
               );
             })}
           </div>
         ) : heroMedia.mode === "video" && heroMedia.items[0] ? (
-          <video
-            className="absolute inset-0 w-full h-full object-cover"
-            src={heroMedia.items[0]}
-            autoPlay
-            loop
-            muted
-            playsInline
-          />
+          <div className="absolute inset-0">
+            <video
+              className="absolute inset-0 w-full h-full object-cover"
+              src={heroMedia.items[0]}
+              autoPlay
+              loop
+              muted
+              playsInline
+            />
+            {heroMedia.links?.[0] && (
+              <a
+                href={heroMedia.links[0]}
+                className="absolute inset-0 z-10 cursor-pointer"
+                aria-label="View hero link"
+              />
+            )}
+          </div>
         ) : (
-          <img
-            src={heroImage}
-            alt="Edificio de arquitectura"
-            className="absolute inset-0 w-full h-full object-cover"
-          />
+          <div className="absolute inset-0">
+            <img
+              src={heroImage}
+              alt="Edificio de arquitectura"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+            {heroMedia.links?.[0] && (
+              <a
+                href={heroMedia.links[0]}
+                className="absolute inset-0 z-10 cursor-pointer"
+                aria-label="View hero link"
+              />
+            )}
+          </div>
         )}
         <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/50" />
         <div className="absolute top-3 right-3 md:top-4 md:right-4 z-20">
           <NewsletterDialog trips={trips} />
         </div>
-        <div className="absolute inset-0 flex items-center justify-center">
-          <h1 className="text-center text-white uppercase leading-[1.1] tracking-[-0.02em] font-extrabold px-6 max-w-4xl drop-shadow-[0_2px_18px_rgba(0,0,0,0.65)]">
-            <span className="text-[24px] sm:text-[32px] md:text-[42px] lg:text-[50px] font-extrabold tracking-tight">
-              {heroTitle}
-            </span>
-          </h1>
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-6">
+          <div
+            className="max-w-4xl drop-shadow-[0_2px_18px_rgba(0,0,0,0.65)] pointer-events-auto"
+            style={{ textAlign: heroStyle.textAlign || "center" }}
+          >
+            <h1
+              className="leading-[1.1] tracking-[-0.02em]"
+              style={{
+                color: heroStyle.textColor || "#ffffff",
+                fontSize: heroStyle.fontSize || undefined,
+                fontWeight: heroStyle.fontWeight || "800",
+                fontStyle: heroStyle.fontStyle || "normal",
+                textTransform: (heroStyle.textTransform as any) || "uppercase",
+              }}
+            >
+              <span className={heroStyle.fontSize ? "" : "text-[24px] sm:text-[32px] md:text-[42px] lg:text-[50px] font-extrabold tracking-tight"}>
+                {heroTitle}
+              </span>
+            </h1>
+            {heroSection?.subtitle && (
+              <p
+                className="mt-3 drop-shadow-[0_1px_6px_rgba(0,0,0,0.8)]"
+                style={{
+                  color: heroStyle.subtitleColor || "#f4f4f5",
+                  fontSize: heroStyle.subtitleSize || "1.1rem",
+                  fontWeight: 500,
+                }}
+              >
+                {heroSection.subtitle}
+              </p>
+            )}
+            {heroStyle.ctaText && (
+              <div className="mt-5">
+                <a
+                  href={heroStyle.ctaLink || "/trips"}
+                  className="inline-flex items-center gap-2 bg-[var(--coral)] text-[var(--paper)] font-extrabold text-xs md:text-sm uppercase tracking-wider px-6 py-3 border border-[var(--ink)] shadow-[3px_3px_0_0_var(--ink)] hover:translate-x-[1px] hover:translate-y-[1px] transition-all"
+                >
+                  {heroStyle.ctaText} →
+                </a>
+              </div>
+            )}
+          </div>
         </div>
       </section>
       <MapHighlightProvider>
-        <MapSection trips={mapTrips} topMarquee={mapMarqueeTop?.title ?? undefined} bottomMarquee={mapMarqueeBottom?.title ?? undefined} />
         <CalendarGrid
           trips={trips}
           scheduledTrips={mapTrips}
@@ -142,7 +238,7 @@ function Index() {
                   ?.filter((i) => i.title && i.body)
                   .map((i) => ({ title: i.title ?? "", body: i.body ?? "" })),
                 cta: buildYourTripCta?.title ?? undefined,
-                ctaLinkUrl: buildYourTripCta?.linkUrl ?? buildYourTrip?.linkUrl ?? undefined,
+                ctaLinkUrl: buildYourTripCta?.subtitle || buildYourTripCta?.linkUrl || buildYourTrip?.linkUrl || undefined,
                 ctaContentBelow: buildYourTripCta?.body ?? undefined,
                 customizeHeading: customizeYourTrip?.title ?? undefined,
                 customizeSubtitle: customizeYourTrip?.subtitle ?? undefined,
@@ -162,9 +258,12 @@ function Index() {
             />
           }
           copy={{
-            scheduledMarquee: scheduled?.body ?? undefined,
+            scheduledMarquee: scheduled?.imageUrl !== undefined ? (scheduled.imageUrl || "") : undefined,
+            scheduledMarqueeAnimation: (scheduled as any)?.subtitle ?? undefined,
+            scheduledMarqueeLink: (scheduled as any)?.linkUrl ?? undefined,
             scheduledHeading: scheduled?.title ?? undefined,
             scheduledSubtitle: scheduled?.subtitle ?? undefined,
+            scheduledNotice: scheduled?.body ?? undefined,
             proposedHeading: proposed?.title ?? undefined,
             proposedSubtitle: proposed?.subtitle ?? undefined,
             proposedFooter: proposed?.body ?? undefined,

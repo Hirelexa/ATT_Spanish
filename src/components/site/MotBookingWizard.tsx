@@ -55,6 +55,7 @@ import {
   type Rooms,
 } from "@/lib/travellerRules";
 import { CO2_MAX, CO2_MIN, parseCo2Amount } from "@/lib/co2Offset";
+import { getSiteLang } from "@/lib/i18n";
 import { MotBankPaymentStatus, bankReturnUrl, readBankBookingParam } from "@/components/site/MotBankPaymentStatus";
 import { AlertCircle, Bed, Building2, Calendar, CheckCircle2, ChevronDown, ChevronUp, Clock, CreditCard, ExternalLink, FileText, Landmark, Leaf, Loader2, Luggage, Mail, MapPin, Plane, ShieldCheck, Tag, Users } from "lucide-react";
 import {
@@ -1458,6 +1459,7 @@ function BookInner({
       privacy_consent: privacyConsent,
       discount_code: discountCode.trim() || undefined,
       promotion_password: promotionPassword.trim() || undefined,
+      language: getSiteLang(),
       authToken: getToken() ?? undefined,
     };
   }
