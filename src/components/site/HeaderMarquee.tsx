@@ -7,37 +7,76 @@ const DEFAULT_MSG =
 export function HeaderMarquee({
   variant = "paper",
   message,
+  animation,
+  linkUrl,
   lang,
 }: {
   variant?: "paper" | "coral";
   message?: string;
+  animation?: string;
+  linkUrl?: string;
   lang?: string;
 }) {
   const isCoral = variant === "coral";
-  // Shared across every page via PageFrame — fetched once from the CMS
-  // "global-header" page. An explicit `message` prop (page-specific override)
-  // always wins over the CMS/default value.
-  const [cmsMessage, setCmsMessage] = useState<string | null>(null);
+  const [cmsSection, setCmsSection] = useState<{
+    title?: string | null;
+    subtitle?: string | null;
+    imageUrl?: string | null;
+  } | null>(null);
+
   useEffect(() => {
-    if (message) return;
-    fetchCmsPage("global-header", lang)
-      .then((page) => setCmsMessage(getCmsSection(page, "marquee")?.title || null))
+    if (message !== undefined) return;
+    fetchCmsPage("global-header", lang || "ESP")
+      .then((page) => {
+        const sec = getCmsSection(page, "marquee");
+        if (sec) {
+          setCmsSection({
+            title: sec.title,
+            subtitle: sec.subtitle,
+            imageUrl: sec.imageUrl,
+          });
+        }
+      })
       .catch(() => {});
   }, [message, lang]);
-  const resolvedMessage = message || cmsMessage || DEFAULT_MSG;
-  return (
+
+  const effectiveAnimation = animation || cmsSection?.subtitle || "animated";
+  const effectiveLink = linkUrl || cmsSection?.imageUrl || "";
+
+  if (message === "" || effectiveAnimation === "disabled") {
+    return null;
+  }
+
+  const rawMessage = message !== undefined ? message : (cmsSection?.title ?? DEFAULT_MSG);
+  if (!rawMessage || rawMessage.trim() === "" || rawMessage === "disabled") {
+    return null;
+  }
+
+  const isPaused = effectiveAnimation === "paused";
+  const inner = (
     <div
       className={
         "marquee-viewport relative overflow-hidden border-b border-[var(--ink)] h-[48px] md:h-[56px] flex items-center " +
-        (isCoral
-          ? "bg-[var(--coral)] text-[var(--paper)]"
-          : "bg-[var(--paper)] text-[var(--ink)]")
+        (isCoral ? "bg-[var(--coral)] text-[var(--paper)]" : "bg-[var(--paper)] text-[var(--ink)]") +
+        (effectiveLink ? " cursor-pointer hover:opacity-95" : "")
       }
     >
-      <div className="marquee-track pl-3 md:pl-4 uppercase font-extrabold text-[15px] md:text-[21px] leading-none tracking-[-0.02em]">
-        <span>{resolvedMessage} ·&nbsp;</span>
-        <span aria-hidden>{resolvedMessage} ·&nbsp;</span>
+      <div
+        className="marquee-track pl-3 md:pl-4 uppercase font-extrabold text-[15px] md:text-[21px] leading-none tracking-[-0.02em]"
+        style={isPaused ? { animation: "none", animationPlayState: "paused" } : undefined}
+      >
+        <span>{rawMessage} ·&nbsp;</span>
+        <span aria-hidden>{rawMessage} ·&nbsp;</span>
       </div>
     </div>
   );
+
+  if (effectiveLink) {
+    return (
+      <a href={effectiveLink} className="block no-underline">
+        {inner}
+      </a>
+    );
+  }
+  return inner;
 }

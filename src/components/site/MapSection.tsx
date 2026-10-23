@@ -30,6 +30,19 @@ const MSG =
 const FOOT =
   "· VIAJES DISEÑADOS POR ARQUITECTOS PARA ARQUITECTOS · EL MUNDO NO ES SÓLO PARA VISITARLO; ES PARA COMPRENDERLO, VIVIRLO Y ENVISIONARLO ·";
 
+export interface MapLabelsConfig {
+  filterZoom?: string;
+  all?: string;
+  scheduleTrip?: string;
+  finish?: string;
+  otherTrips?: string;
+  customizeBook?: string;
+  europe?: string;
+  americas?: string;
+  asiaMe?: string;
+  reset?: string;
+}
+
 export type MapTripStatusCategory = "open" | "completed" | "catalog" | "customize";
 
 // A Make Your Own Trip pin, regardless of how its category ends up classified —
@@ -213,12 +226,22 @@ function categorizeRegion(trip: Trip): "europe" | "americas" | "asia-me" | "othe
 
 export function MapSection({
   trips,
+  labels,
   topMarquee,
+  topAnimation,
+  topLink,
   bottomMarquee,
+  bottomAnimation,
+  bottomLink,
 }: {
   trips: Trip[];
+  labels?: MapLabelsConfig;
   topMarquee?: string;
+  topAnimation?: string;
+  topLink?: string;
   bottomMarquee?: string;
+  bottomAnimation?: string;
+  bottomLink?: string;
 }) {
   const { hovered, setHovered } = useMapHighlight();
   const [selectedFilter, setSelectedFilter] = useState<FilterType>("all");
@@ -231,8 +254,13 @@ export function MapSection({
   const hasDraggedRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const top = topMarquee || MSG;
-  const bottom = bottomMarquee || FOOT;
+  const isTopDisabled = topMarquee === "" || topMarquee === "disabled" || topAnimation === "disabled";
+  const isTopPaused = topAnimation === "paused";
+  const effectiveTop = (!isTopDisabled && (topMarquee || MSG)) || null;
+
+  const isBottomDisabled = bottomMarquee === "" || bottomMarquee === "disabled" || bottomAnimation === "disabled";
+  const isBottomPaused = bottomAnimation === "paused";
+  const effectiveBottom = (!isBottomDisabled && (bottomMarquee || FOOT)) || null;
 
   const plottedTrips = useMemo<TripWithCoords[]>(() => {
     // Prevent duplicate "customize" (green) pins from overlapping standard tour pins
@@ -455,12 +483,31 @@ export function MapSection({
   return (
     <section className="border-t border-[var(--ink)] bg-[var(--paper)]">
       {/* Top marquee header */}
-      <div className="bg-[var(--paper)] text-[var(--ink)] border-b border-[var(--ink)] h-[48px] md:h-[56px] flex items-center overflow-hidden">
-        <div className="marquee-track pl-3 md:pl-4 uppercase font-extrabold text-[15px] md:text-[21px] tracking-[-0.02em] leading-none">
-          <span>{top} · </span>
-          <span aria-hidden>{top} · </span>
-        </div>
-      </div>
+      {effectiveTop && (
+        topLink ? (
+          <a href={topLink} className="block no-underline">
+            <div className="bg-[var(--paper)] text-[var(--ink)] border-b border-[var(--ink)] h-[48px] md:h-[56px] flex items-center overflow-hidden cursor-pointer hover:opacity-95">
+              <div
+                className="marquee-track pl-3 md:pl-4 uppercase font-extrabold text-[15px] md:text-[21px] tracking-[-0.02em] leading-none"
+                style={isTopPaused ? { animation: "none", animationPlayState: "paused" } : undefined}
+              >
+                <span>{effectiveTop} · </span>
+                <span aria-hidden>{effectiveTop} · </span>
+              </div>
+            </div>
+          </a>
+        ) : (
+          <div className="bg-[var(--paper)] text-[var(--ink)] border-b border-[var(--ink)] h-[48px] md:h-[56px] flex items-center overflow-hidden">
+            <div
+              className="marquee-track pl-3 md:pl-4 uppercase font-extrabold text-[15px] md:text-[21px] tracking-[-0.02em] leading-none"
+              style={isTopPaused ? { animation: "none", animationPlayState: "paused" } : undefined}
+            >
+              <span>{effectiveTop} · </span>
+              <span aria-hidden>{effectiveTop} · </span>
+            </div>
+          </div>
+        )
+      )}
 
       {/* Interactive Toolbar for exploration, status filtering & Region Zooming */}
       <div className="border-b border-[var(--ink)] bg-[var(--paper)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs md:text-sm">
@@ -563,26 +610,6 @@ export function MapSection({
           >
             Asia y OM ({asiaCount})
           </button>
-        </div>
-
-        {/* Legend showing all 4 status colors explicitly */}
-        <div className="hidden lg:flex items-center gap-4 text-xs md:text-[13px] font-extrabold uppercase tracking-wider text-[var(--muted-foreground)] ml-auto">
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#f05d3b] ring-2 ring-white shadow-sm inline-block" />
-            <span className="text-[var(--ink)]">Viaje Programado</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-neutral-500 ring-2 ring-white shadow-sm inline-block" />
-            <span className="text-neutral-600">Finalizado</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-white shadow-sm inline-block" />
-            <span className="text-blue-600">Otros Viajes</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 ring-2 ring-white shadow-sm inline-block" />
-            <span className="text-emerald-600">Diseña Tu Viaje</span>
-          </span>
         </div>
       </div>
 
@@ -1002,12 +1029,31 @@ export function MapSection({
       )}
 
       {/* Bottom marquee footer */}
-      <div className="bg-[var(--paper)] text-[var(--ink)] h-[48px] md:h-[56px] flex items-center overflow-hidden">
-        <div className="marquee-track pl-3 md:pl-4 uppercase font-extrabold text-[15px] md:text-[21px] tracking-[-0.02em] leading-none">
-          <span>{bottom} </span>
-          <span aria-hidden>{bottom} </span>
-        </div>
-      </div>
+      {effectiveBottom && (
+        bottomLink ? (
+          <a href={bottomLink} className="block no-underline">
+            <div className="bg-[var(--paper)] text-[var(--ink)] h-[48px] md:h-[56px] flex items-center overflow-hidden cursor-pointer hover:opacity-95">
+              <div
+                className="marquee-track pl-3 md:pl-4 uppercase font-extrabold text-[15px] md:text-[21px] tracking-[-0.02em] leading-none"
+                style={isBottomPaused ? { animation: "none", animationPlayState: "paused" } : undefined}
+              >
+                <span>{effectiveBottom} </span>
+                <span aria-hidden>{effectiveBottom} </span>
+              </div>
+            </div>
+          </a>
+        ) : (
+          <div className="bg-[var(--paper)] text-[var(--ink)] h-[48px] md:h-[56px] flex items-center overflow-hidden">
+            <div
+              className="marquee-track pl-3 md:pl-4 uppercase font-extrabold text-[15px] md:text-[21px] tracking-[-0.02em] leading-none"
+              style={isBottomPaused ? { animation: "none", animationPlayState: "paused" } : undefined}
+            >
+              <span>{effectiveBottom} </span>
+              <span aria-hidden>{effectiveBottom} </span>
+            </div>
+          </div>
+        )
+      )}
     </section>
   );
 }

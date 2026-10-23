@@ -1,4 +1,4 @@
-import { Calendar, Users, Tag, Clock, MapPin, Activity } from "lucide-react";
+import { Calendar, Car, Users, Tag, Clock, MapPin, Activity } from "lucide-react";
 
 export interface MotTripHeaderProps {
   minDays?: number;
@@ -8,6 +8,7 @@ export interface MotTripHeaderProps {
   minPax?: number;
   maxPax?: number;
   activityLevel?: string;
+  transportation?: string;
   cityNights?: Array<{ city: string; nights: number }>;
   onCustomizeClick?: () => void;
 }
