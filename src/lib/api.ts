@@ -255,47 +255,101 @@ export function fixImageUrl(url?: string | null): string {
 
 export function findStaticTrip(slug: string): Trip | undefined {
   if (!slug) return undefined;
-  const target = slug.toLowerCase();
+  const target = slug.toLowerCase().trim();
   const cleanSlug = target.replace(/^\/?(trips\/)?/, "");
 
+  // 1. Exact match on full slug or clean slug
   const exact = TRIPS.find(
     (t) => t.slug.toLowerCase() === target || t.slug.toLowerCase() === cleanSlug,
   );
   if (exact) return exact;
 
-  if (target.includes("chicago"))
-    return TRIPS.find((t) => t.slug === "architecture-trip-to-chicago");
-  if (target.includes("helsinki") || target.includes("aalto"))
-    return TRIPS.find((t) => t.slug === "architecture-trip-to-helsinki-alvar-aalto");
-  if (
-    target.includes("south-of-france") ||
-    (target.includes("france") && !target.includes("paris"))
-  )
-    return TRIPS.find((t) => t.slug === "trip-architecture-south-of-france");
-  if (target.includes("argentina"))
-    return TRIPS.find((t) => t.slug === "architecture-trip-to-argentinauruguay");
-  if (target.includes("moroc") || target.includes("rabat") || target.includes("casablanca"))
-    return TRIPS.find(
+  // 2. Disambiguated destination / slug lookups:
+  // Brazil: Distinct handling for Inhotim Edition vs Niemeyer
+  if (cleanSlug.includes("inhotim") || cleanSlug.includes("architectural-trip-to-brazil")) {
+    const brazilInhotim = TRIPS.find((t) => t.slug === "architectural-trip-to-brazil");
+    if (brazilInhotim) return brazilInhotim;
+  }
+  if (cleanSlug.includes("niemeyer") || cleanSlug.includes("brazilian-architecture")) {
+    const niemeyer = TRIPS.find((t) => t.slug === "brazilian-architecture-niemeyer");
+    if (niemeyer) return niemeyer;
+  }
+  if (cleanSlug === "brazil" || cleanSlug === "brasil") {
+    const brazil = TRIPS.find((t) => t.slug === "architectural-trip-to-brazil");
+    if (brazil) return brazil;
+  }
+
+  // Chicago:
+  if (cleanSlug.includes("chicago")) {
+    const chicago = TRIPS.find((t) => t.slug === "architecture-trip-to-chicago");
+    if (chicago) return chicago;
+  }
+
+  // Finland / Aalto:
+  if (cleanSlug.includes("helsinki")) {
+    const helsinki = TRIPS.find((t) => t.slug === "architecture-trip-to-helsinki-alvar-aalto");
+    if (helsinki) return helsinki;
+  }
+  if (cleanSlug.includes("aalto")) {
+    const aalto =
+      TRIPS.find((t) => t.slug === cleanSlug) ||
+      TRIPS.find((t) => t.slug === "architecture-trip-to-helsinki-alvar-aalto");
+    if (aalto) return aalto;
+  }
+
+  // France:
+  if (cleanSlug.includes("south-of-france")) {
+    const southFrance = TRIPS.find((t) => t.slug === "trip-architecture-south-of-france");
+    if (southFrance) return southFrance;
+  }
+  if (cleanSlug.includes("firminy") || cleanSlug.includes("nouvel")) {
+    const firminy = TRIPS.find((t) => t.slug === "french-architecture-firminy-le-corbusier-jean-nouvel");
+    if (firminy) return firminy;
+  }
+  if (cleanSlug.includes("architecture-of-france")) {
+    const archFrance = TRIPS.find((t) => t.slug === "architecture-of-france");
+    if (archFrance) return archFrance;
+  }
+
+  // Argentina & Uruguay:
+  if (cleanSlug.includes("argentina") || cleanSlug.includes("uruguay")) {
+    const arg = TRIPS.find((t) => t.slug === "architecture-trip-to-argentinauruguay");
+    if (arg) return arg;
+  }
+
+  // Morocco:
+  if (cleanSlug.includes("moroc") || cleanSlug.includes("rabat") || cleanSlug.includes("casablanca")) {
+    const morocco = TRIPS.find(
       (t) => t.slug === "a-journey-through-moroccan-architecture-rabat-casablanca-marrakech",
     );
-  if (target.includes("brazil") || target.includes("inhotim") || target.includes("niemeyer"))
-    return (
-      TRIPS.find((t) => t.slug === "brazilian-architecture-niemeyer") ||
-      TRIPS.find((t) => t.slug === "architectural-trip-to-brazil")
-    );
-  if (target.includes("japan"))
-    return (
-      TRIPS.find((t) => t.slug === "architecture-trip-to-japan-tradition-contemporary-copy") ||
-      TRIPS.find((t) => t.slug === "japan")
-    );
-  if (target.includes("oslo")) return TRIPS.find((t) => t.slug === "oslo");
+    if (morocco) return morocco;
+  }
 
+  // Japan:
+  if (cleanSlug.includes("japan-2")) {
+    const japan2 = TRIPS.find((t) => t.slug === "architecture-trip-to-japan-2");
+    if (japan2) return japan2;
+  }
+  if (cleanSlug.includes("tradition") || cleanSlug.includes("contemporary")) {
+    const japanCopy = TRIPS.find(
+      (t) => t.slug === "architecture-trip-to-japan-tradition-contemporary-copy",
+    );
+    if (japanCopy) return japanCopy;
+  }
+  if (cleanSlug === "japan") {
+    const japan = TRIPS.find((t) => t.slug === "japan");
+    if (japan) return japan;
+  }
+
+  // Oslo:
+  if (cleanSlug.includes("oslo")) {
+    const oslo = TRIPS.find((t) => t.slug === "oslo" || t.slug === "architecture-trip-to-oslo-norway");
+    if (oslo) return oslo;
+  }
+
+  // 3. Fallback prefix matching (exact slug start only)
   return TRIPS.find(
     (t) =>
-      t.slug === slug ||
-      t.slug === cleanSlug ||
-      slug.startsWith(t.slug) ||
-      t.slug.startsWith(slug) ||
       cleanSlug.startsWith(t.slug) ||
       t.slug.startsWith(cleanSlug),
   );
@@ -817,6 +871,7 @@ function toTripDetail(item: PublicTourDetail): Trip {
   const staticMatch = findStaticTrip(item.slug);
   return {
     ...base,
+    destination: item.title || staticMatch?.destination || base.destination,
     continent: item.continent ?? base.continent,
     month: deriveMonth(
       item.month,
