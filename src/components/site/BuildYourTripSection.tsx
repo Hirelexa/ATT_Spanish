@@ -68,11 +68,10 @@ const DEFAULT_INTRO =
   "¿No encuentras una salida programada que te encaje? Parte de una de nuestras rutas y adáptala.";
 const DEFAULT_CTA = "Crea Tu Viaje";
 
-const DEFAULT_CUSTOMIZE_HEADING = "Tu perspectiva es única. Nuestros viajes también";
-const DEFAULT_CUSTOMIZE_SUBTITLE =
-  "Viaja con quienes comparten tu pasión por las líneas, las formas y los espacios";
+const DEFAULT_CUSTOMIZE_HEADING = "Opciones de Viajes Personalizados";
+const DEFAULT_CUSTOMIZE_SUBTITLE = "Selecciona un itinerario para comenzar";
 const DEFAULT_CUSTOMIZE_INTRO =
-  "Itinerarios exclusivos y acceso técnico a las obras maestras de la arquitectura mundial.";
+  "Elige una ruta arquitectónica y personaliza tus fechas, hoteles, vuelos y actividades.";
 
 const FALLBACK_ARCH_IMAGES: Record<string, string> = {
   france: "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
@@ -283,6 +282,22 @@ export function BuildYourTripSection({
           </p>
         </div>
 
+        {/* Customize Your Trip Options */}
+        <div className="mb-6 md:mb-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-3">
+            <h3 className="text-xl md:text-2xl font-bold uppercase tracking-tight text-[var(--ink)]">
+              {copy.customizeHeading || DEFAULT_CUSTOMIZE_HEADING}
+            </h3>
+            <span className="text-xs font-mono text-[var(--ink)]/60 uppercase tracking-widest">
+              {copy.customizeSubtitle || DEFAULT_CUSTOMIZE_SUBTITLE}
+            </span>
+          </div>
+
+          <p className="text-sm md:text-base text-[var(--ink)]/80 font-medium">
+            {copy.customizeIntro || DEFAULT_CUSTOMIZE_INTRO}
+          </p>
+        </div>
+
         {/* 5-Step Process Guide */}
         <div className="mb-12 md:mb-16">
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 md:gap-5">
@@ -314,21 +329,8 @@ export function BuildYourTripSection({
           </div>
         </div>
 
-        {/* Customize Your Trip Options */}
+        {/* Customize Trip Options Cards */}
         <div className="mb-10">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-4">
-            <h3 className="text-xl md:text-2xl font-bold uppercase tracking-tight text-[var(--ink)]">
-              {copy.customizeHeading || DEFAULT_CUSTOMIZE_HEADING}
-            </h3>
-            <span className="text-xs font-mono text-[var(--ink)]/60 uppercase tracking-widest">
-              {copy.customizeSubtitle || DEFAULT_CUSTOMIZE_SUBTITLE}
-            </span>
-          </div>
-
-          <p className="text-sm md:text-base text-[var(--ink)]/80 font-medium mb-6">
-            {copy.customizeIntro || DEFAULT_CUSTOMIZE_INTRO}
-          </p>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-6">
             {copy.customizeItems && copy.customizeItems.length > 0
               ? copy.customizeItems.slice(0, 4).map((item, idx) => (

@@ -1069,6 +1069,38 @@ function BookingForm() {
                         </div>
                       </div>
                     ))}
+
+                    {/* REQUISITOS Y TAREAS POST-PAGO */}
+                    {Array.isArray((trip as any).postBookingTasks) && (trip as any).postBookingTasks.length > 0 && (
+                      <div className="border border-[var(--ink)] bg-[var(--paper)] p-4 sm:p-6 space-y-4">
+                        <div className="flex items-center justify-between border-b border-[var(--ink)] pb-2.5">
+                          <span className={KICKER}>Requisitos y Tareas (A completar tras la reserva)</span>
+                          <span className="text-xs uppercase font-mono tracking-wider text-[var(--coral)] font-bold">Incluido por defecto</span>
+                        </div>
+                        <div className="grid gap-4 md:grid-cols-3">
+                          {((trip as any).postBookingTasks as any[]).map((task, tIdx) => (
+                            <div key={task.id || tIdx} className="border border-[var(--ink)]/30 p-3 bg-[oklch(0.98_0.002_90)] space-y-2">
+                              <div className="font-bold text-xs uppercase tracking-wider text-[var(--ink)]">
+                                {task.title}
+                              </div>
+                              <p className="text-[11px] text-[var(--ink)]/70 font-sans leading-tight">
+                                {task.subtitle || "Información recopilada después del pago"}
+                              </p>
+                              <div className="text-[10px] uppercase font-mono font-bold text-[var(--ink)]/80 pt-1 border-t border-[var(--ink)]/10">
+                                ⏱ {task.dueText || "Justo después del pago"}
+                              </div>
+                              <ul className="text-[11px] text-[var(--ink)]/80 list-disc list-inside space-y-0.5 pt-1 font-sans">
+                                {(task.questions || []).map((q: any, qIdx: number) => (
+                                  <li key={q.id || qIdx} className="truncate" title={q.label}>
+                                    {q.label}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
