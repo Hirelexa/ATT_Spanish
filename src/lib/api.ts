@@ -121,6 +121,7 @@ type PublicTourDetail = PublicTourListItem & {
   addonsDetailed?: TripAddon[];
   checkoutQuestions?: unknown[];
   tasks?: unknown[];
+  postBookingTasks?: unknown[];
 };
 
 type PublicTourListResponse = {
@@ -189,7 +190,8 @@ function normalizeBookingCtaLabel(label?: string | null): string | null {
 export function normalizeTripStatus(
   rawStatus?: string | null,
   returnOrDepartureDate?: string | null,
-): "Open" | "Completed" | "Sold out" {
+  departures?: { availableSlots?: number; capacity?: number; booked?: number }[] | null,
+): "Open" | "Completed" | "Sold out" | "Past" | "Full" {
   const s = (rawStatus || "").trim().toLowerCase();
   if (
     s === "past" ||
@@ -201,22 +203,37 @@ export function normalizeTripStatus(
     s === "draft" ||
     s === "daft"
   ) {
-    return "Completed";
+    return "Past";
+  }
+  if (s === "full") {
+    return "Full";
   }
   if (s === "sold out" || s === "cancelled" || s === "closed") {
     return "Sold out";
   }
 
-  // If return or departure date is in the past, treat as Completed
+  // If return or departure date is in the past, treat as Past
   if (returnOrDepartureDate) {
     try {
       const nowStr = new Date().toISOString().slice(0, 10);
       const targetStr = returnOrDepartureDate.slice(0, 10);
       if (targetStr && nowStr > targetStr) {
-        return "Completed";
+        return "Past";
       }
     } catch {
       // ignore date parse errors
+    }
+  }
+
+  // If all departures have reached max capacity (availableSlots <= 0), treat as Full
+  if (departures && departures.length > 0) {
+    const allFull = departures.every(
+      (d) =>
+        (d.availableSlots !== undefined && d.availableSlots !== null && d.availableSlots <= 0) ||
+        (d.capacity !== undefined && d.capacity !== null && d.capacity > 0 && (d.booked ?? 0) >= d.capacity)
+    );
+    if (allFull) {
+      return "Full";
     }
   }
 
@@ -721,7 +738,7 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
   const dates = formatTripDates(item.dates, departureDate, returnDate, staticMatch?.dates);
 
   const status =
-    staticMatch?.status ?? normalizeTripStatus(item.status, returnDate ?? departureDate);
+    staticMatch?.status ?? normalizeTripStatus(item.status, returnDate ?? departureDate, item.departures ?? departures);
   const resolvedCoords = resolveTripCoords(item, staticMatch, textSource);
   const resolvedLat = resolvedCoords.lat;
   const resolvedLng = resolvedCoords.lng;
@@ -893,7 +910,7 @@ function toTripDetail(item: PublicTourDetail): Trip {
     status: CATALOG_TRIP_SLUGS.has(item.slug)
       ? base.status
       : staticMatch?.status ??
-        normalizeTripStatus(item.status ?? base.status, item.returnDate ?? item.departureDate),
+        normalizeTripStatus(item.status ?? base.status, item.returnDate ?? item.departureDate, item.departures ?? base.departures),
     duration: item.duration ?? staticMatch?.duration ?? base.duration,
     intro: item.description?.map(cleanRawMarkup).filter(Boolean).join("\n\n") || staticMatch?.intro,
     program: item.program?.length
@@ -942,6 +959,7 @@ function toTripDetail(item: PublicTourDetail): Trip {
       : (staticMatch?.addonsDetailed ?? []),
     checkoutQuestions: item.checkoutQuestions,
     tasks: item.tasks,
+    postBookingTasks: (item as any).postBookingTasks,
   };
 }
 
@@ -1688,8 +1706,8 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
         return {
           ...trip,
           status: completed.has(item.slug)
-            ? ("Completed" as const)
-            : normalizeTripStatus(item.status, item.returnDate ?? item.departureDate),
+            ? ("Past" as const)
+            : normalizeTripStatus(item.status, item.returnDate ?? item.departureDate, item.departures),
         };
       });
 
@@ -1716,7 +1734,7 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
   } catch {
     standardTrips = TRIPS.filter((t) => allow.has(t.slug)).map((t) => ({
       ...t,
-      status: completed.has(t.slug) ? ("Completed" as const) : t.status,
+      status: completed.has(t.slug) ? ("Past" as const) : t.status,
     }));
   }
 

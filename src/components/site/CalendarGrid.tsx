@@ -249,9 +249,18 @@ function MonthCard({
           {entries.map((entry, idx) => {
             const isCurrent = idx === currentIndex % entries.length;
             const isPast =
+              entry.trip.status === "Past" ||
               entry.trip.status === "Completed" ||
               entry.trip.status === "past" ||
               entry.date.getTime() < Date.now();
+            const isFull =
+              !isPast &&
+              (entry.trip.status === "Full" ||
+                (entry.trip.departures &&
+                  entry.trip.departures.length > 0 &&
+                  entry.trip.departures.every(
+                    (d) => d.availableSlots !== undefined && d.availableSlots !== null && d.availableSlots <= 0
+                  )));
             return (
               <div
                 key={entry.trip.slug}
@@ -272,11 +281,15 @@ function MonthCard({
                     (isHighlighted && isCurrent ? "scale-110" : "group-hover:scale-105")
                   }
                 />
-                {isPast && (
+                {isPast ? (
                   <span className="absolute top-2.5 left-2.5 z-30 bg-black text-white border border-white/80 text-[10px] font-mono font-bold tracking-[0.18em] uppercase px-2.5 py-1 shadow-lg">
-                    COMPLETADO
+                    PASADO
                   </span>
-                )}
+                ) : isFull ? (
+                  <span className="absolute top-2.5 left-2.5 z-30 bg-amber-600 text-white border border-white/80 text-[10px] font-mono font-bold tracking-[0.18em] uppercase px-2.5 py-1 shadow-lg">
+                    COMPLETO
+                  </span>
+                ) : null}
                 <div
                   className={
                     "absolute inset-0 bg-[var(--coral)]/0 transition-colors duration-500 mix-blend-multiply pointer-events-none " +
@@ -915,7 +928,7 @@ export function CalendarGrid({
               </p>
             </div>
             <span className="text-xs font-mono font-bold uppercase px-3 py-1 bg-black text-white tracking-[0.16em]">
-              {pastTripsList.length} completado
+              {pastTripsList.length} pasados
             </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 border-l border-[var(--ink)] bg-[var(--paper)]">
@@ -934,7 +947,7 @@ export function CalendarGrid({
                     className="w-full h-full object-cover grayscale contrast-125 transition-transform duration-500 group-hover:scale-105"
                   />
                   <span className="absolute top-2.5 left-2.5 z-10 bg-black text-white border border-white/80 text-[9px] font-mono font-bold tracking-[0.18em] uppercase px-2 py-0.5 shadow-md">
-                    COMPLETADO
+                    PASADO
                   </span>
                 </div>
                 <div className="p-3 bg-[var(--paper)] group-hover:bg-[var(--coral)] group-hover:text-white transition-colors duration-200 border-t border-[var(--ink)]">

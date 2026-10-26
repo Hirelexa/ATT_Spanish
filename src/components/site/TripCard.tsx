@@ -84,6 +84,7 @@ export type Trip = {
   addons?: string[];
   packages?: TripPackage[];
   addonsDetailed?: TripAddon[];
+  postBookingTasks?: any[];
   gallery?: string[];
   lat?: number | null;
   lng?: number | null;
