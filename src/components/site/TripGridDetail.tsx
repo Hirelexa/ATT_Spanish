@@ -4,7 +4,7 @@ import { CatalogBudgetDialog } from "@/components/site/CatalogBudgetDialog";
 import type { Trip, HotelItem } from "@/components/site/TripCard";
 import { sanitizeAndFormatParagraphs, cleanRawMarkup, cleanPriceZeros } from "@/lib/sanitizeProgramText";
 
-type TabKey = "program" | "highlights" | "hotels" | "price" | "addons";
+type TabKey = "program" | "highlights" | "hotels" | "price" | "addons" | "tasks";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "program", label: "PROGRAMA" },
@@ -12,12 +12,71 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "hotels", label: "HOTELES" },
   { key: "price", label: "PRECIO / CONDICIONES" },
   { key: "addons", label: "COMPLEMENTOS" },
+  { key: "tasks", label: "REQUISITOS Y TAREAS" },
 ];
 
 const COLLAPSED_PX = 56;
 
 function hotelTitle(h: HotelItem | string): string {
   return typeof h === "string" ? h : h.title;
+}
+
+
+function TasksPanel({ tasks }: { tasks: any[] }) {
+  if (!tasks || tasks.length === 0) {
+    return (
+      <div className="p-6 text-sm text-[var(--ink)]/70 uppercase tracking-[0.05em]">
+        No hay tareas específicas requeridas para este viaje.
+      </div>
+    );
+  }
+  return (
+    <div className="p-6 space-y-6 overflow-y-auto max-h-[580px]">
+      {tasks.map((task: any, idx: number) => (
+        <div key={task.id || idx} className="border-2 border-[var(--ink)] p-5 bg-[var(--paper)] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--ink)]/20">
+            <div>
+              <h4 className="text-base font-bold uppercase tracking-[0.05em] text-[var(--ink)]">
+                {task.title}
+              </h4>
+              <p className="text-xs text-[var(--ink)]/60 font-sans mt-0.5">
+                {task.subtitle || "Información recopilada después del pago"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 bg-[oklch(0.96_0.004_90)] border border-[var(--ink)]/30 text-[var(--ink)] flex items-center gap-1.5">
+                <span>⏱</span> Vence: {task.dueText || "Justo después del pago"}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {(task.questions || []).map((q: any, qIdx: number) => (
+              <div key={q.id || qIdx} className="p-3 bg-[oklch(0.98_0.002_90)] border border-[var(--ink)]/20 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-xs md:text-sm font-bold uppercase tracking-[0.04em] text-[var(--ink)]">
+                    {q.label} {q.required && <span className="text-[var(--coral)]">*</span>}
+                  </span>
+                  {q.type === "file" && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 border border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] font-mono">
+                      [Subir Documento]
+                    </span>
+                  )}
+                </div>
+                {Array.isArray(q.options) && q.options.length > 0 && (
+                  <ul className="text-xs text-[var(--ink)]/70 list-disc list-inside space-y-1 pl-1 font-sans">
+                    {q.options.map((opt: string, optIdx: number) => (
+                      <li key={optIdx}>{opt}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function ProgramPanel({
@@ -190,16 +249,26 @@ function PriceTermsPanel({
         <div>
           <div className="text-xs md:text-sm uppercase tracking-wider font-extrabold text-[var(--ink)] mb-2">Salidas disponibles</div>
           <div className="space-y-2">
-            {departures.map((d) => (
-              <button
-                key={d.tourId}
-                onClick={() => onProceedToBudget(d.date)}
-                className="w-full flex items-center justify-between text-left px-3.5 py-2.5 text-sm font-bold uppercase border border-[var(--ink)]/30 hover:border-[var(--ink)] hover:bg-[var(--coral)] hover:text-[var(--paper)] transition-colors cursor-pointer"
-              >
-                <span>{cleanRawMarkup(d.date)}</span>
-                <span className="text-xs font-semibold">{d.availableSlots} plazas</span>
-              </button>
-            ))}
+            {departures.map((d) => {
+              const isFull = (d.availableSlots ?? 0) <= 0;
+              return (
+                <button
+                  key={d.tourId}
+                  disabled={isFull}
+                  onClick={() => !isFull && onProceedToBudget(d.date)}
+                  className={`w-full flex items-center justify-between text-left px-3.5 py-2.5 text-sm font-bold uppercase border transition-colors ${
+                    isFull
+                      ? "border-neutral-300 bg-neutral-100 text-neutral-400 cursor-not-allowed"
+                      : "border-[var(--ink)]/30 hover:border-[var(--ink)] hover:bg-[var(--coral)] hover:text-[var(--paper)] cursor-pointer"
+                  }`}
+                >
+                  <span>{cleanRawMarkup(d.date)}</span>
+                  <span className="text-xs font-semibold">
+                    {isFull ? "Completo" : `${d.availableSlots} plazas`}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -446,6 +515,8 @@ export function TripGridDetail({
         return (
           <AddOnsPanel addons={addons} detailed={addonsDetailed} onHover={setHoveredDayImages} />
         );
+      case "tasks":
+        return <TasksPanel tasks={safeTrip.postBookingTasks || []} />;
     }
   }
 

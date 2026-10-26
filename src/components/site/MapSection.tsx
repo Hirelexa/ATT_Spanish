@@ -83,6 +83,9 @@ export function getTripStatusCategory(trip: Trip): MapTripStatusCategory {
     status === "complete" ||
     status === "sold out" ||
     status === "completado" ||
+    status === "full" ||
+    status === "completo" ||
+    status === "pasado" ||
     status === "past"
   ) {
     return "completed";
