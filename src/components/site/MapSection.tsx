@@ -41,6 +41,10 @@ export interface MapLabelsConfig {
   americas?: string;
   asiaMe?: string;
   reset?: string;
+  scheduleTripColor?: string;
+  finishColor?: string;
+  otherTripsColor?: string;
+  customizeBookColor?: string;
 }
 
 export type MapTripStatusCategory = "open" | "completed" | "catalog" | "customize";
@@ -248,6 +252,19 @@ export function MapSection({
 }) {
   const { hovered, setHovered } = useMapHighlight();
   const [selectedFilter, setSelectedFilter] = useState<FilterType>("all");
+
+  const openColor = labels?.scheduleTripColor || "#f05d3b";
+  const completedColor = labels?.finishColor || "#737373";
+  const catalogColor = labels?.otherTripsColor || "#2563eb";
+  const customizeColor = labels?.customizeBookColor || "#059669";
+
+  const categoryColors: Record<MapTripStatusCategory, string> = {
+    open: openColor,
+    completed: completedColor,
+    catalog: catalogColor,
+    customize: customizeColor,
+  };
+
 
   // Zoom & Pan state
   const [zoom, setZoom] = useState(1);
@@ -533,50 +550,66 @@ export function MapSection({
 
           <button
             onClick={() => handleFilterClick("open")}
-            className={`px-3 py-1.5 text-xs md:text-[13px] font-extrabold uppercase tracking-wider transition-all border rounded-sm flex items-center gap-1.5 ${
+            style={
               selectedFilter === "open"
-                ? "bg-[#f05d3b] text-white border-[#f05d3b] shadow-sm"
-                : "bg-white text-[#f05d3b] border-[#f05d3b]/50 hover:bg-[#f05d3b]/10"
-            }`}
+                ? { backgroundColor: openColor, borderColor: openColor, color: "#ffffff" }
+                : { backgroundColor: "#ffffff", borderColor: `${openColor}80`, color: openColor }
+            }
+            className="px-3 py-1.5 text-xs md:text-[13px] font-extrabold uppercase tracking-wider transition-all border rounded-sm flex items-center gap-1.5 shadow-sm"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-[#f05d3b] animate-pulse" />
-            Viaje Programado ({openCount})
+            <span
+              className="w-2.5 h-2.5 rounded-full animate-pulse"
+              style={{ backgroundColor: openColor }}
+            />
+            {labels?.scheduleTrip || "Viaje Programado"} ({openCount})
           </button>
 
           <button
             onClick={() => handleFilterClick("completed")}
-            className={`px-3 py-1.5 text-xs md:text-[13px] font-extrabold uppercase tracking-wider transition-all border rounded-sm flex items-center gap-1.5 ${
+            style={
               selectedFilter === "completed"
-                ? "bg-neutral-600 text-white border-neutral-600 shadow-sm"
-                : "bg-white text-neutral-600 border-neutral-400 hover:bg-neutral-100"
-            }`}
+                ? { backgroundColor: completedColor, borderColor: completedColor, color: "#ffffff" }
+                : { backgroundColor: "#ffffff", borderColor: `${completedColor}80`, color: completedColor }
+            }
+            className="px-3 py-1.5 text-xs md:text-[13px] font-extrabold uppercase tracking-wider transition-all border rounded-sm flex items-center gap-1.5 shadow-sm"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-neutral-500" />
-            Finalizado ({completedCount})
+            <span
+              className="w-2.5 h-2.5 rounded-full"
+              style={{ backgroundColor: completedColor }}
+            />
+            {labels?.finish || "Finalizado"} ({completedCount})
           </button>
 
           <button
             onClick={() => handleFilterClick("catalog")}
-            className={`px-3 py-1.5 text-xs md:text-[13px] font-extrabold uppercase tracking-wider transition-all border rounded-sm flex items-center gap-1.5 ${
+            style={
               selectedFilter === "catalog"
-                ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                : "bg-white text-blue-600 border-blue-400 hover:bg-blue-50"
-            }`}
+                ? { backgroundColor: catalogColor, borderColor: catalogColor, color: "#ffffff" }
+                : { backgroundColor: "#ffffff", borderColor: `${catalogColor}80`, color: catalogColor }
+            }
+            className="px-3 py-1.5 text-xs md:text-[13px] font-extrabold uppercase tracking-wider transition-all border rounded-sm flex items-center gap-1.5 shadow-sm"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-            Otros Viajes ({catalogCount})
+            <span
+              className="w-2.5 h-2.5 rounded-full"
+              style={{ backgroundColor: catalogColor }}
+            />
+            {labels?.otherTrips || "Otros Viajes"} ({catalogCount})
           </button>
 
           <button
             onClick={() => handleFilterClick("customize")}
-            className={`px-3 py-1.5 text-xs md:text-[13px] font-extrabold uppercase tracking-wider transition-all border rounded-sm flex items-center gap-1.5 ${
+            style={
               selectedFilter === "customize"
-                ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                : "bg-white text-emerald-600 border-emerald-400 hover:bg-emerald-50"
-            }`}
+                ? { backgroundColor: customizeColor, borderColor: customizeColor, color: "#ffffff" }
+                : { backgroundColor: "#ffffff", borderColor: `${customizeColor}80`, color: customizeColor }
+            }
+            className="px-3 py-1.5 text-xs md:text-[13px] font-extrabold uppercase tracking-wider transition-all border rounded-sm flex items-center gap-1.5 shadow-sm"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
-            Diseña Tu Viaje ({customizeCount})
+            <span
+              className="w-2.5 h-2.5 rounded-full"
+              style={{ backgroundColor: customizeColor }}
+            />
+            {labels?.customizeBook || "Diseña Tu Viaje"} ({customizeCount})
           </button>
 
           <div className="h-5 w-[1px] bg-[var(--ink)]/20 mx-1 hidden md:block" />
@@ -653,6 +686,7 @@ export function MapSection({
                 const isMatch = isTripMatching(trip);
                 const isActive = hovered === trip.slug;
                 const style = STATUS_CATEGORY_STYLES[trip.statusCategory];
+                const pinColor = categoryColors[trip.statusCategory] || openColor;
 
                 return (
                   <div
@@ -696,17 +730,22 @@ export function MapSection({
                           {/* Animated Pulsing Radar Rings */}
                           <span
                             className={`absolute rounded-full transition-all duration-300 pointer-events-none ${
-                              isActive ? style.ringActiveClass : style.ringClass
+                              isActive ? "w-10 h-10 animate-ping" : "w-6 h-6 group-hover:w-8 group-hover:h-8"
                             }`}
+                            style={{
+                              backgroundColor: pinColor,
+                              opacity: isActive ? 0.45 : 0.25,
+                            }}
                           />
 
                           {/* Central Status Pin Dot */}
                           <span
-                            className={`relative rounded-full transition-all duration-200 block shadow-md ${style.dotClass} ${
+                            className={`relative rounded-full transition-all duration-200 block shadow-md ${
                               isActive
                                 ? "w-4.5 h-4.5 ring-3 ring-[var(--ink)] scale-125 z-30"
                                 : "w-3.5 h-3.5 group-hover:scale-125 ring-2 ring-white"
                             }`}
+                            style={{ backgroundColor: pinColor }}
                           />
 
                           {/* Quick destination badge on hover or active */}
@@ -718,7 +757,7 @@ export function MapSection({
                             }`}
                           >
                             <span>{trip.destination}</span>
-                            <span className={`${style.badgeTextClass} text-[9px]`}>→</span>
+                            <span style={{ color: pinColor }} className="text-[9px]">→</span>
                           </span>
                         </Link>
                       ) : (
@@ -744,17 +783,22 @@ export function MapSection({
                           {/* Animated Pulsing Radar Rings */}
                           <span
                             className={`absolute rounded-full transition-all duration-300 pointer-events-none ${
-                              isActive ? style.ringActiveClass : style.ringClass
+                              isActive ? "w-10 h-10 animate-ping" : "w-6 h-6 group-hover:w-8 group-hover:h-8"
                             }`}
+                            style={{
+                              backgroundColor: pinColor,
+                              opacity: isActive ? 0.45 : 0.25,
+                            }}
                           />
 
                           {/* Central Status Pin Dot */}
                           <span
-                            className={`relative rounded-full transition-all duration-200 block shadow-md ${style.dotClass} ${
+                            className={`relative rounded-full transition-all duration-200 block shadow-md ${
                               isActive
                                 ? "w-4.5 h-4.5 ring-3 ring-[var(--ink)] scale-125 z-30"
                                 : "w-3.5 h-3.5 group-hover:scale-125 ring-2 ring-white"
                             }`}
+                            style={{ backgroundColor: pinColor }}
                           />
 
                           {/* Quick destination badge on hover or active */}
@@ -766,7 +810,7 @@ export function MapSection({
                             }`}
                           >
                             <span>{trip.destination}</span>
-                            <span className={`${style.badgeTextClass} text-[9px]`}>→</span>
+                            <span style={{ color: pinColor }} className="text-[9px]">→</span>
                           </span>
                         </Link>
                       )}
@@ -828,7 +872,8 @@ export function MapSection({
                     className="block group outline-none"
                   >
                     <div
-                      className={`flex items-center justify-between px-3 py-1.5 text-[10px] tracking-[0.22em] uppercase font-extrabold text-white ${style.cardBannerBg}`}
+                      className="flex items-center justify-between px-3 py-1.5 text-[10px] tracking-[0.22em] uppercase font-extrabold text-white"
+                      style={{ backgroundColor: categoryColors[active.statusCategory] || openColor }}
                     >
                       <span>{style.cardBannerLabel}</span>
                       <div className="flex items-center gap-1">
@@ -891,7 +936,8 @@ export function MapSection({
                     className="block group outline-none"
                   >
                     <div
-                      className={`flex items-center justify-between px-3 py-1.5 text-[10px] tracking-[0.22em] uppercase font-extrabold text-white ${style.cardBannerBg}`}
+                      className="flex items-center justify-between px-3 py-1.5 text-[10px] tracking-[0.22em] uppercase font-extrabold text-white"
+                      style={{ backgroundColor: categoryColors[active.statusCategory] || openColor }}
                     >
                       <span>{style.cardBannerLabel}</span>
                       <div className="flex items-center gap-1">

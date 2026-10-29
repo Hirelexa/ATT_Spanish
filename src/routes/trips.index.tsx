@@ -89,6 +89,14 @@ function TripsIndex() {
         // Not JSON
       }
     }
+    let colorsParsed: Record<string, string> = {};
+    if (mapLabelsSec?.mediaJson) {
+      try {
+        colorsParsed = JSON.parse(mapLabelsSec.mediaJson);
+      } catch {
+        // Not JSON
+      }
+    }
     return {
       filterZoom: mapLabelsSec?.title || parsed.filterZoom,
       scheduleTrip: mapLabelsSec?.subtitle || parsed.scheduleTrip,
@@ -100,6 +108,10 @@ function TripsIndex() {
       europe: parsed.europe,
       americas: parsed.americas,
       asiaMe: parsed.asiaMe,
+      scheduleTripColor: colorsParsed.scheduleTrip || colorsParsed.open || parsed.scheduleTripColor || parsed.openColor,
+      finishColor: colorsParsed.finish || colorsParsed.completed || parsed.finishColor || parsed.completedColor,
+      otherTripsColor: colorsParsed.otherTrips || colorsParsed.catalog || parsed.otherTripsColor || parsed.catalogColor,
+      customizeBookColor: colorsParsed.customizeBook || colorsParsed.customize || parsed.customizeBookColor || parsed.customizeColor,
     };
   }, [mapLabelsSec]);
   const { region: regionSlug } = Route.useSearch();
