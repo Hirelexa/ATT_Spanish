@@ -1,3 +1,4 @@
+import { Compass, Presentation, Users, BookOpen, Briefcase, Ticket, type LucideIcon } from "lucide-react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import studentTripsImg from "@/assets/student_trips.jpg";
 import tailorMadeImg from "@/assets/tailor_made_trips.jpg";
@@ -106,6 +107,15 @@ const SERVICES = [
     hash: "form",
     enquireLabel: "Consultar para Empresa",
   },
+];
+
+const HANDLE_ICONS: LucideIcon[] = [
+  Compass,
+  Presentation,
+  Users,
+  BookOpen,
+  Briefcase,
+  Ticket,
 ];
 
 const WHAT_WE_HANDLE_CARDS = [
@@ -581,16 +591,21 @@ function ServicesPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
-            {whatWeHandleCards.map((c, i) => (
-              <div
-                key={i}
-                className="p-6 border border-[var(--ink)] bg-[var(--paper)] space-y-3 shadow-sm hover:border-[var(--coral)] transition-colors"
-              >
-                <div className="text-2xl">{c.icon}</div>
-                <h4 className="text-base font-bold uppercase tracking-tight">{c.title}</h4>
-                <p className="text-xs leading-relaxed text-[var(--ink)]/80">{c.desc}</p>
-              </div>
-            ))}
+            {whatWeHandleCards.map((c, i) => {
+              const IconComp = (HANDLE_ICONS[i % HANDLE_ICONS.length] || Compass) as LucideIcon;
+              return (
+                <div
+                  key={i}
+                  className="group p-6 border border-[var(--ink)] bg-[var(--paper)] space-y-4 shadow-sm hover:border-[var(--coral)] hover:shadow-md transition-all duration-200"
+                >
+                  <div className="w-12 h-12 border border-[var(--ink)] bg-[var(--paleblue)] flex items-center justify-center text-[var(--coral)] group-hover:bg-[var(--coral)] group-hover:text-[var(--paper)] transition-colors">
+                    <IconComp className="w-6 h-6 stroke-[1.75]" />
+                  </div>
+                  <h4 className="text-base font-bold uppercase tracking-tight leading-snug">{c.title}</h4>
+                  <p className="text-xs leading-relaxed text-[var(--ink)]/80">{c.desc}</p>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>

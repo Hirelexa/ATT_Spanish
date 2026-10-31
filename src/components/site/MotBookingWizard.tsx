@@ -551,6 +551,75 @@ function BookInner({
   const [hotelResults, setHotelResults] = useState<Record<string, MotHotelResult[]>>({});
   const [selectedHotels, setSelectedHotels] = useState<Record<string, MotHotelResult>>({});
   const [selectedRoomQty, setSelectedRoomQty] = useState<Record<string, Record<string, number>>>({});
+  // Self-arranged hotel accommodation days ("Book Your Hotel" option per travel day)
+  const [selfBookedDays, setSelfBookedDays] = useState<Record<number, boolean>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const saved = localStorage.getItem(`mot_self_booked_${trip.slug}`);
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const toggleDaySelfBooked = (dayNumber: number, selfBooked: boolean) => {
+    setSelfBookedDays((prev) => {
+      const next = { ...prev, [dayNumber]: selfBooked };
+      try {
+        localStorage.setItem(`mot_self_booked_${trip.slug}`, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+
+  // City stays duration and flexible adjustments
+  const lastCity = trip.city_nights[trip.city_nights.length - 1]?.city;
+  const nightsByCity = useMemo(
+    () =>
+      Object.fromEntries(
+        trip.city_nights.map((c) => [
+          c.city,
+          Math.max(1, c.nights + (c.city === lastCity ? durationAdjust : 0)),
+        ]),
+      ),
+    [trip.city_nights, lastCity, durationAdjust],
+  );
+
+  const totalNights = useMemo(
+    () => Object.values(nightsByCity).reduce((sum, n) => sum + n, 0),
+    [nightsByCity],
+  );
+
+  // Map each city stay to sequential itinerary travel days with exact dates
+  const cityDaysMap = useMemo(() => {
+    const map: Record<string, Array<{ dayNumber: number; dateStr: string; dayIndex: number }>> = {};
+    let currentDay = 1;
+    const startD = startDate ? new Date(startDate) : null;
+
+    for (const c of trip.city_nights) {
+      const nights = nightsByCity[c.city] ?? c.nights;
+      map[c.city] = [];
+      for (let i = 0; i < nights; i++) {
+        let dateFormatted = "";
+        if (startD && !isNaN(startD.getTime())) {
+          const curDate = new Date(startD);
+          curDate.setDate(curDate.getDate() + (currentDay - 1));
+          const dd = String(curDate.getDate()).padStart(2, "0");
+          const mm = String(curDate.getMonth() + 1).padStart(2, "0");
+          const yyyy = curDate.getFullYear();
+          dateFormatted = `${dd}/${mm}/${yyyy}`;
+        }
+        map[c.city].push({
+          dayNumber: currentDay,
+          dateStr: dateFormatted,
+          dayIndex: i,
+        });
+        currentDay++;
+      }
+    }
+    return map;
+  }, [trip.city_nights, nightsByCity, startDate]);
 
   const getCityRooms = (city: string) => {
     const qtyMap = selectedRoomQty[city] ?? {};
@@ -810,24 +879,7 @@ function BookInner({
   }, [numPax]);
   useEffect(() => setPaxDraft(String(numPax)), [numPax]);
 
-  // The extend/reduce-trip delta is applied to the LAST city's stay so the
-  // hotel search and the quote agree on how many nights to price there.
-  const lastCity = trip.city_nights[trip.city_nights.length - 1]?.city;
-  const nightsByCity = useMemo(
-    () =>
-      Object.fromEntries(
-        trip.city_nights.map((c) => [
-          c.city,
-          Math.max(1, c.nights + (c.city === lastCity ? durationAdjust : 0)),
-        ]),
-      ),
-    [trip.city_nights, lastCity, durationAdjust],
-  );
 
-  const totalNights = useMemo(
-    () => Object.values(nightsByCity).reduce((sum, n) => sum + n, 0),
-    [nightsByCity],
-  );
 
   // Price-breakdown maths, mirroring the backend's compute_quote / _addon_line_total.
   // Totals always come from the quote; each formula is shown only when it reproduces
@@ -1321,7 +1373,13 @@ function BookInner({
     if (step === 0) return stepErrorCount(0) === 0 && (packages.length === 0 || !!packageId);
     if (step === 1) return stepErrorCount(1) === 0;
     if (step === 3) return stepErrorCount(3) === 0;
-    if (step === 2) return trip.city_nights.every((c) => getCityAccommodatedBeds(c.city) >= numPax);
+    if (step === 2) {
+      return trip.city_nights.every((c) => {
+        const cDays = cityDaysMap[c.city] || [];
+        const allSelf = cDays.length > 0 && cDays.every((d) => !!selfBookedDays[d.dayNumber]);
+        return allSelf || getCityAccommodatedBeds(c.city) >= numPax;
+      });
+    }
     // "Please arrange flights for me" — the team needs at least a route and a
     // departure date to work from; everything else (return, notes) is optional.
     if (step === 5) return privacyConsent;
@@ -1370,6 +1428,13 @@ function BookInner({
 
   // "Please arrange flights for me" — turn everything the customer entered on the
   // form into a single tidy request the ops team receives on the booking.
+    const composeAccommodationNotes = () => {
+    const allDays = Object.values(cityDaysMap).flat();
+    const selfDays = allDays.filter((d) => !!selfBookedDays[d.dayNumber]);
+    if (selfDays.length === 0) return "";
+    return `\n\nAlojamientos (Reserve su hotel - Autoorganizado):\n${selfDays.map((d) => `- Day ${d.dayNumber}${d.dateStr ? ` (${d.dateStr})` : ""}: El cliente organizará su propio alojamiento`).join("\n")}`;
+  };
+
   const composeFlightNotes = () => {
     if (flightMode === "arrange" && flightTripType === "multi_city") {
       const parts = multiLegs.map(
@@ -1452,7 +1517,7 @@ function BookInner({
         phone: t.phone?.trim() || undefined,
         passport_number: (t.passport_number ?? "").trim(),
       })),
-      flight_notes: composeFlightNotes(),
+      flight_notes: `${composeFlightNotes() || ""}${composeAccommodationNotes()}`.trim() || undefined,
       flight_mode: flightMode,
       payment_method: method,
       newsletter_subscribed: newsletterOptIn,
@@ -1718,13 +1783,40 @@ function BookInner({
                   <div className="space-y-2 text-sm">
                     {trip.city_nights.map((c) => {
                       const rooms = getCityRooms(c.city);
-                      const total = getCityTotalHotelPrice(c.city);
+                      const cDays = cityDaysMap[c.city] || [];
+                      const selfDaysInCity = cDays.filter((d) => !!selfBookedDays[d.dayNumber]);
+                      const allSelfInCity = cDays.length > 0 && selfDaysInCity.length === cDays.length;
+                      const total = allSelfInCity ? 0 : getCityTotalHotelPrice(c.city);
+
                       return (
                         <div key={c.city} className="border-b border-[var(--ink)]/10 pb-1.5 last:border-b-0 last:pb-0">
                           <div className="flex justify-between items-start gap-2 font-semibold">
                             <span className="text-[var(--ink)]">{c.city}:</span>
-                            <span className="font-bold text-xs">{rooms.length > 0 ? money(total, trip.currency) : "—"}</span>
+                            <span className="font-bold text-xs">{allSelfInCity ? "Alojamiento autoorganizado" : rooms.length > 0 ? money(total, trip.currency) : "—"}</span>
                           </div>
+                          {allSelfInCity ? (
+                            <span className="text-[11px] text-[#047857] font-semibold block mt-0.5">
+                              ✓ Alojamiento autoorganizado (Todos los días)
+                            </span>
+                          ) : selfDaysInCity.length > 0 ? (
+                            <span className="text-[11px] text-[#047857] font-semibold block mt-0.5">
+                              Autoorganizado: {selfDaysInCity.map((d) => `Day ${d.dayNumber}`).join(", ")}
+                            </span>
+                          ) : null}
+                          {selfDaysInCity.length > 0 && (
+                            <div className="p-2.5 bg-[#ecfdf5] border border-[#047857]/40 space-y-1">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-[#047857] uppercase tracking-wider">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Reserve su hotel (Alojamiento autoorganizado)
+                              </div>
+                              <p className="text-[11px] text-[var(--ink)]/80">
+                                {allSelfInCity
+                                  ? `Todos los días en esta ciudad serán organizados independientemente por el viajero.`
+                                  : `El cliente organizará su propio alojamiento el: ` + selfDaysInCity.map((d) => `Day ${d.dayNumber}${d.dateStr ? ` (${d.dateStr})` : ""}`).join(", ")}
+                              </p>
+                            </div>
+                          )}
+
                           {rooms.length > 0 ? (
                             <div className="space-y-0.5 mt-1">
                               {rooms.map((r, ri) => (
@@ -2002,6 +2094,7 @@ function BookInner({
             standardReturnDate={standardReturnDate}
             rooms={rooms}
             selectedHotels={selectedHotels}
+            selfBookedDays={selfBookedDays}
             addonQty={addonQty}
             paymentMethod={paymentMethod}
             currency={trip.currency}
@@ -2295,8 +2388,11 @@ function BookInner({
               {trip.city_nights.map((c) => {
                 const cityRooms = getCityRooms(c.city);
                 const accommodated = getCityAccommodatedBeds(c.city);
-                const isShort = accommodated < numPax;
-                const cityTotal = getCityTotalHotelPrice(c.city);
+                const cDays = cityDaysMap[c.city] || [];
+                const allDaysSelfBooked = cDays.length > 0 && cDays.every((d) => !!selfBookedDays[d.dayNumber]);
+                const selfDaysInCity = cDays.filter((d) => !!selfBookedDays[d.dayNumber]);
+                const isShort = !allDaysSelfBooked && accommodated < numPax;
+                const cityTotal = allDaysSelfBooked ? 0 : getCityTotalHotelPrice(c.city);
                 const nights = nightsByCity[c.city] ?? 1;
 
                 return (
@@ -2317,19 +2413,116 @@ function BookInner({
                           </span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => loadHotels(c.city)}
-                        className="border-2 border-[var(--ink)] px-3.5 py-1.5 text-xs uppercase font-bold bg-[var(--paper)] hover:bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)] transition-all cursor-pointer"
-                        disabled={hotelLoading === c.city}
-                      >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => loadHotels(c.city)}
+                          className="border-2 border-[var(--ink)] px-3.5 py-1.5 text-xs uppercase font-bold bg-[var(--paper)] hover:bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)] transition-all cursor-pointer"
+                          disabled={hotelLoading === c.city}
+                        >
                         {hotelLoading === c.city
                           ? "Searching hotels…"
                           : hotelResults[c.city]
                             ? "Refresh options"
                             : "Find hotels"}
-                      </button>
+                        </button>
+                      </div>
                     </div>
+
+                    {/* Daily Accommodation Choice per Travel Day */}
+                    <div className="border border-[var(--ink)]/20 bg-[var(--paper)]/50 p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold uppercase tracking-wider text-[var(--ink)] flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-[var(--coral)]" />
+                          Preferencia de alojamiento por día ({c.city})
+                        </div>
+                        <span className="text-[11px] text-[var(--ink)]/60 font-medium">
+                          Seleccione «Reserve su hotel» para organizar su propio alojamiento de forma independiente para cada día de viaje
+                        </span>
+                      </div>
+
+                      <div className="grid gap-2">
+                        {cDays.map((d) => {
+                          const isSelf = !!selfBookedDays[d.dayNumber];
+                          return (
+                            <div
+                              key={d.dayNumber}
+                              className={`p-2.5 border-2 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                                isSelf
+                                  ? "border-[#047857] bg-[#ecfdf5] shadow-[2px_2px_0_0_#047857]"
+                                  : "border-[var(--ink)]/25 bg-white"
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono font-bold text-[11px] uppercase px-2 py-0.5 bg-[var(--ink)] text-white">
+                                  Day {d.dayNumber}
+                                </span>
+                                {d.dateStr && (
+                                  <span className="text-xs font-bold text-[var(--ink)]">
+                                    {d.dateStr}
+                                  </span>
+                                )}
+                                <span className="text-[11px] text-[var(--ink)]/70">
+                                  {isSelf
+                                    ? "— El cliente organizará su propio alojamiento"
+                                    : "— Hotel del paquete"}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <label
+                                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border-2 cursor-pointer transition-all ${
+                                    !isSelf
+                                      ? "border-[var(--ink)] bg-[var(--paleblue)] text-[var(--ink)] shadow-[2px_2px_0_0_var(--ink)]"
+                                      : "border-[var(--ink)]/20 bg-white text-[var(--ink)]/60 hover:border-[var(--ink)]"
+                                  }`}
+                                >
+                                  <input
+                                    type="radio"
+                                    name={`hotel_choice_day_${d.dayNumber}`}
+                                    checked={!isSelf}
+                                    onChange={() => toggleDaySelfBooked(d.dayNumber, false)}
+                                    className="sr-only"
+                                  />
+                                  <Building2 className="w-3.5 h-3.5 text-[var(--coral)]" />
+                                  Hotel del paquete
+                                </label>
+
+                                <label
+                                  className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border-2 cursor-pointer transition-all ${
+                                    isSelf
+                                      ? "border-[#047857] bg-[#047857] text-white shadow-[2px_2px_0_0_var(--ink)]"
+                                      : "border-[var(--ink)]/30 bg-white text-[var(--ink)]/80 hover:border-[var(--ink)]"
+                                  }`}
+                                >
+                                  <input
+                                    type="radio"
+                                    name={`hotel_choice_day_${d.dayNumber}`}
+                                    checked={isSelf}
+                                    onChange={() => toggleDaySelfBooked(d.dayNumber, true)}
+                                    className="sr-only"
+                                  />
+                                  <CheckCircle2 className={`w-3.5 h-3.5 ${isSelf ? "text-white" : "text-[#047857]"}`} />
+                                  Reserve su hotel
+                                </label>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {allDaysSelfBooked ? (
+                      <div className="p-3 border-2 border-[#047857] bg-[#ecfdf5] text-[#047857] flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-[#047857] shrink-0" />
+                          <span>✓ Todos los días en ${c.city} están configurados en «Reserve su hotel». Organizará su propio alojamiento independientemente.</span>
+                        </div>
+                        <div className="text-sm font-bold text-[var(--ink)]">
+                          City Hotel Total: {money(0, trip.currency)}
+                        </div>
+                      </div>
+                    ) : null}
 
                     {/* Live Traveler Capacity Status Banner */}
                     <div
@@ -2518,6 +2711,44 @@ function BookInner({
                   </div>
                 );
               })}
+
+              {/* Independent Hotel Booking Callout */}
+              <div className="border-2 border-dashed border-[var(--ink)]/40 bg-[var(--paper)] p-4 shadow-[2px_2px_0_0_var(--ink)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--ink)] flex items-center gap-1.5">
+                    <Building2 className="w-4 h-4 text-[var(--coral)]" />
+                    Alojamiento autoorganizado
+                  </div>
+                  <p className="text-xs text-[var(--ink)]/70">
+                    Utilice la opción «Reserve su hotel» arriba para cada día de viaje si prefiere organizar su propio alojamiento.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const allDays = Object.values(cityDaysMap).flat();
+                      const next: Record<number, boolean> = {};
+                      allDays.forEach((d) => { next[d.dayNumber] = true; });
+                      setSelfBookedDays(next);
+                      try { localStorage.setItem(`mot_self_booked_${trip.slug}`, JSON.stringify(next)); } catch {}
+                    }}
+                    className="border-2 border-[var(--ink)] px-3 py-1.5 text-xs uppercase font-bold bg-white hover:bg-[var(--paleblue)] shadow-[2px_2px_0_0_var(--ink)] cursor-pointer"
+                  >
+                    Reservar su hotel para todos los días
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelfBookedDays({});
+                      try { localStorage.removeItem(`mot_self_booked_${trip.slug}`); } catch {}
+                    }}
+                    className="border-2 border-[var(--ink)] px-3 py-1.5 text-xs uppercase font-bold bg-white hover:bg-[var(--paper)] text-[var(--ink)]/70 shadow-[2px_2px_0_0_var(--ink)] cursor-pointer"
+                  >
+                    Restablecer
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -3416,9 +3647,12 @@ function BookInner({
                   <div className="space-y-3 text-xs">
                     {trip.city_nights.map((c) => {
                       const rooms = getCityRooms(c.city);
-                      const cityTotal = getCityTotalHotelPrice(c.city);
                       const beds = getCityAccommodatedBeds(c.city);
                       const nights = nightsByCity[c.city] ?? 1;
+                      const cDays = cityDaysMap[c.city] || [];
+                      const selfDaysInCity = cDays.filter((d) => !!selfBookedDays[d.dayNumber]);
+                      const allSelfInCity = cDays.length > 0 && selfDaysInCity.length === cDays.length;
+                      const cityTotal = allSelfInCity ? 0 : getCityTotalHotelPrice(c.city);
 
                       return (
                         <div key={c.city} className="p-3.5 bg-[var(--paper)]/40 border border-[var(--ink)]/15 space-y-2.5">
@@ -3429,13 +3663,31 @@ function BookInner({
                                 {nights} {nights > 1 ? "nights" : "night"}
                               </span>
                               <span className="px-2 py-0.5 bg-white text-[10px] font-semibold border border-[var(--ink)]/20">
-                                {beds} beds / {numPax} pax
+                                {allSelfInCity ? "Alojamiento autoorganizado" : `${beds} beds / ${numPax} pax`}
                               </span>
                             </div>
                             <span className="font-bold text-[var(--coral)] text-sm">
-                              {rooms.length > 0 ? money(cityTotal, trip.currency) : "Standard program hotel included"}
+                              {allSelfInCity
+                                ? "Alojamiento autoorganizado"
+                                : rooms.length > 0
+                                  ? money(cityTotal, trip.currency)
+                                  : "Standard program hotel included"}
                             </span>
                           </div>
+
+                          {selfDaysInCity.length > 0 && (
+                            <div className="p-2.5 bg-[#ecfdf5] border border-[#047857]/40 space-y-1">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-[#047857] uppercase tracking-wider">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Reserve su hotel (Alojamiento autoorganizado)
+                              </div>
+                              <p className="text-[11px] text-[var(--ink)]/80">
+                                {allSelfInCity
+                                  ? `Todos los días en esta ciudad serán organizados independientemente por el viajero.`
+                                  : `El cliente organizará su propio alojamiento el: ` + selfDaysInCity.map((d) => `Day ${d.dayNumber}${d.dateStr ? ` (${d.dateStr})` : ""}`).join(", ")}
+                              </p>
+                            </div>
+                          )}
 
                           {rooms.length > 0 ? (
                             <div className="space-y-2 pt-1 text-[11px]">
@@ -4332,7 +4584,7 @@ function BookInner({
                   {SUMMARY_COPY.hotels}
                 </div>
                 <div className="space-y-1 text-xs">
-                  {(trip as any).cities.map((c) => {
+                  {(trip as any).cities.map((c: any) => {
                     const h = selectedHotels[c.name];
                     return (
                       <div key={c.name} className="flex justify-between items-start gap-2">
@@ -5930,6 +6182,7 @@ function TripTicketModal({
   standardReturnDate,
   rooms,
   selectedHotels,
+  selfBookedDays = {},
   addonQty,
   paymentMethod,
   currency = "EUR",
@@ -5946,6 +6199,7 @@ function TripTicketModal({
   standardReturnDate: string;
   rooms: Rooms;
   selectedHotels: Record<string, MotHotelResult>;
+  selfBookedDays?: Record<number, boolean>;
   addonQty: Record<string, number>;
   paymentMethod: string;
   currency?: string;
