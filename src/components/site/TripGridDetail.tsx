@@ -1,10 +1,11 @@
+import { Building2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { CatalogBudgetDialog } from "@/components/site/CatalogBudgetDialog";
 import type { Trip, HotelItem } from "@/components/site/TripCard";
 import { sanitizeAndFormatParagraphs, cleanRawMarkup, cleanPriceZeros } from "@/lib/sanitizeProgramText";
 
-type TabKey = "program" | "highlights" | "hotels" | "price" | "addons" | "tasks";
+type TabKey = "program" | "highlights" | "hotels" | "price" | "addons";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "program", label: "PROGRAMA" },
@@ -12,7 +13,6 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "hotels", label: "HOTELES" },
   { key: "price", label: "PRECIO / CONDICIONES" },
   { key: "addons", label: "COMPLEMENTOS" },
-  { key: "tasks", label: "REQUISITOS Y TAREAS" },
 ];
 
 const COLLAPSED_PX = 56;
@@ -21,63 +21,6 @@ function hotelTitle(h: HotelItem | string): string {
   return typeof h === "string" ? h : h.title;
 }
 
-
-function TasksPanel({ tasks }: { tasks: any[] }) {
-  if (!tasks || tasks.length === 0) {
-    return (
-      <div className="p-6 text-sm text-[var(--ink)]/70 uppercase tracking-[0.05em]">
-        No hay tareas específicas requeridas para este viaje.
-      </div>
-    );
-  }
-  return (
-    <div className="p-6 space-y-6 overflow-y-auto max-h-[580px]">
-      {tasks.map((task: any, idx: number) => (
-        <div key={task.id || idx} className="border-2 border-[var(--ink)] p-5 bg-[var(--paper)] space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--ink)]/20">
-            <div>
-              <h4 className="text-base font-bold uppercase tracking-[0.05em] text-[var(--ink)]">
-                {task.title}
-              </h4>
-              <p className="text-xs text-[var(--ink)]/60 font-sans mt-0.5">
-                {task.subtitle || "Información recopilada después del pago"}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 bg-[oklch(0.96_0.004_90)] border border-[var(--ink)]/30 text-[var(--ink)] flex items-center gap-1.5">
-                <span>⏱</span> Vence: {task.dueText || "Justo después del pago"}
-              </span>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            {(task.questions || []).map((q: any, qIdx: number) => (
-              <div key={q.id || qIdx} className="p-3 bg-[oklch(0.98_0.002_90)] border border-[var(--ink)]/20 space-y-2">
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs md:text-sm font-bold uppercase tracking-[0.04em] text-[var(--ink)]">
-                    {q.label} {q.required && <span className="text-[var(--coral)]">*</span>}
-                  </span>
-                  {q.type === "file" && (
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 border border-[var(--ink)] bg-[var(--paper)] text-[var(--ink)] font-mono">
-                      [Subir Documento]
-                    </span>
-                  )}
-                </div>
-                {Array.isArray(q.options) && q.options.length > 0 && (
-                  <ul className="text-xs text-[var(--ink)]/70 list-disc list-inside space-y-1 pl-1 font-sans">
-                    {q.options.map((opt: string, optIdx: number) => (
-                      <li key={optIdx}>{opt}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function ProgramPanel({
   programDays,
@@ -190,7 +133,7 @@ function HighlightsPanel({
   );
 }
 
-function HotelsPanel({ hotels }: { hotels: NonNullable<Trip["hotels"]> }) {
+function HotelsPanel({ hotels, destination }: { hotels: NonNullable<Trip["hotels"]>; destination?: string }) {
   if (hotels.length === 0) {
     return (
       <div className="text-sm font-mono text-[var(--ink)]/80 uppercase tracking-wider font-semibold">
@@ -225,6 +168,17 @@ function HotelsPanel({ hotels }: { hotels: NonNullable<Trip["hotels"]> }) {
           </div>
         );
       })}
+      <div className="mt-6 pt-4 border-t-2 border-[var(--ink)]/20 bg-[var(--paleblue)]/40 p-4 border border-[var(--ink)]/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="text-xs font-bold uppercase tracking-wider text-[var(--ink)] flex items-center gap-1.5">
+            <Building2 className="w-4 h-4 text-[var(--coral)]" />
+            Alojamientos
+          </div>
+          <p className="text-[11px] text-[var(--ink)]/75 leading-tight">
+            Puede seleccionar los alojamientos de Artchitectours o elegir organizar su propio hotel de forma independiente para cada día de viaje durante la reserva.
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -508,15 +462,13 @@ export function TripGridDetail({
           />
         );
       case "hotels":
-        return <HotelsPanel hotels={hotels} />;
+        return <HotelsPanel hotels={hotels} destination={trip.destination || trip.country} />;
       case "price":
         return <PriceTermsPanel trip={safeTrip} departures={departures} onProceedToBudget={handleProceedToBudget} />;
       case "addons":
         return (
           <AddOnsPanel addons={addons} detailed={addonsDetailed} onHover={setHoveredDayImages} />
         );
-      case "tasks":
-        return <TasksPanel tasks={safeTrip.postBookingTasks || []} />;
     }
   }
 

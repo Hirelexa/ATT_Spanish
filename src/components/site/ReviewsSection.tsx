@@ -78,9 +78,9 @@ export function ReviewsSection() {
   const goTo = (p: number) => { setPage(p); resetTimer(); };
 
   return (
-    <section id="reviews" className="border-b border-[var(--ink)]">
+    <section id="reviews" className="scroll-mt-14 border-b border-[var(--ink)]">
       <div className="px-6 md:px-10 pt-6 md:pt-10 pb-6">
-        <div className="text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]/80 mb-6">03 / Reviews</div>
+        <div className="text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]/80 mb-6">3/ Reviews</div>
         <div className="border border-[var(--ink)] bg-[var(--paleblue)] p-6 md:p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-3 md:gap-4">
             <img src="/images/google-maps-pin.png" alt="Google Maps" className="w-10 h-10 md:w-12 md:h-12 object-contain shrink-0" />

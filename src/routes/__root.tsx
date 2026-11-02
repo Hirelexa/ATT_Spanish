@@ -199,12 +199,14 @@ function RootComponent() {
           Search Engines and LLMs can attribute and cite Artchitectours reliably. */}
       <script
         type="application/ld+json"
+        suppressHydrationWarning
         dangerouslySetInnerHTML={{ __html: JSON.stringify([ORGANIZATION_SCHEMA, WEBSITE_SCHEMA]) }}
       />
       {GA_MEASUREMENT_ID && (
         <>
-          <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} />
+          <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} suppressHydrationWarning />
           <script
+            suppressHydrationWarning
             dangerouslySetInnerHTML={{
               __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=gtag;gtag('js',new Date());gtag('config','${GA_MEASUREMENT_ID}',{send_page_view:false});`,
             }}
