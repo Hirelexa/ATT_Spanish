@@ -35,7 +35,9 @@ function snapToNearestLandDot(map: DottedMap, x: number, y: number): { x: number
       best = p;
     }
   }
-  return best ?? { x, y };
+  // Only snap if the nearest land dot is within 25 dist^2 (approx 5 grid units).
+  // Prevents coastal or edge coordinates from being pulled far off their accurate location.
+  return bestDist <= 25 && best ? best : { x, y };
 }
 
 /**

@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { PageFrame } from "@/components/site/PageFrame";
+import { buildHead, privateHead } from "@/lib/seo";
 import { MotTripHeader } from "@/components/site/MotTripHeader";
+import { Breadcrumbs } from "@/components/site/Breadcrumbs";
 import { TripGridDetail, type DetailedItem } from "@/components/site/TripGridDetail";
 import type { Trip } from "@/components/site/TripCard";
 import {
@@ -31,28 +33,29 @@ export const Route = createFileRoute("/make-your-own-trip/$slug/")({
     }
     return { trip, availableDates, bankSettings };
   },
-  head: ({ loaderData }) => {
-    if (!loaderData) return { meta: [{ title: "Viaje no encontrado — Artchitectours" }] };
+  head: ({ loaderData, params }) => {
+    if (!loaderData) return privateHead("Trip not found");
     const { trip } = loaderData;
-    return {
-      meta: [
-        { title: `${trip.title} — Viaje a Medida — Artchitectours` },
-        { name: "description", content: trip.summary?.slice(0, 160) ?? `Personaliza y reserva ${trip.title}.` },
-      ],
-    };
+    return buildHead({
+      title: `${trip.title}: Make Your Own Trip`,
+      description:
+        trip.summary || `Customise and book ${trip.title}, an architecture trip designed by architects.`,
+      path: `/make-your-own-trip/${params.slug}`,
+      image: trip.hero_image,
+    });
   },
   component: MotLanding,
   notFoundComponent: () => (
     <PageFrame>
-      <div className="p-10 uppercase tracking-[0.22em] font-mono">Viaje no encontrado</div>
+      <div className="p-10 uppercase tracking-[0.22em] font-mono">Trip not found</div>
     </PageFrame>
   ),
 });
 
-const MON = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function seasonLabel(months: string[]): string {
-  if (!months.length) return "Todo el año";
+  if (!months.length) return "Year round";
   const idx = (m: string) => MON.indexOf(m.slice(0, 3));
   const sorted = [...months].sort((a, b) => idx(a) - idx(b));
   return sorted.length === 1
@@ -65,7 +68,7 @@ function toTripShape(m: MotTrip): Trip {
   const cheapest = pkgs.length
     ? Math.min(...pkgs.map((p) => p.price).filter((n) => n > 0))
     : m.starting_price;
-  const price = cheapest > 0 ? `${m.currency} ${Math.round(cheapest)}` : "A consultar";
+  const price = cheapest > 0 ? `${m.currency} ${Math.round(cheapest)}` : "On request";
   return {
     slug: m.slug,
     destination: m.title,
@@ -76,11 +79,11 @@ function toTripShape(m: MotTrip): Trip {
     dates: seasonLabel(m.season_months),
     price,
     status: "Open",
-    duration: `${m.min_days}+ días`,
+    duration: `${m.min_days}+ days`,
     participants: `${m.min_pax}-${m.max_pax}`,
     intro: m.summary ?? undefined,
     program: m.itinerary.map((d) => ({
-      date: `Día ${d.day_number}`,
+      date: `Day ${d.day_number}`,
       title: d.title ?? "",
       body: d.body ?? "",
       images: d.image_url ? [d.image_url] : undefined,
@@ -88,7 +91,7 @@ function toTripShape(m: MotTrip): Trip {
     highlights: m.highlights.map((h) =>
       [h.title, h.description].filter(Boolean).join(" — "),
     ),
-    hotels: m.city_nights.map((c) => `${c.nights} ${c.nights === 1 ? "noche" : "noches"} en ${c.city}`),
+    hotels: m.city_nights.map((c) => `${c.nights} ${c.nights === 1 ? "night" : "nights"} in ${c.city}`),
     included: m.included ?? [],
     notIncluded: m.not_included ?? [],
     transport: m.transportation ? [{ mode: m.transportation, departureCity: m.destination ?? "" }] : [],
@@ -106,7 +109,7 @@ function toTripShape(m: MotTrip): Trip {
       max_pax: p.max_pax ?? null,
     })),
     departures: [],
-    bookingCtaLabel: "Personalizar y Reservar",
+    bookingCtaLabel: "Customize & Book",
   } as Trip;
 }
 
@@ -156,10 +159,22 @@ function MotLanding() {
     <PageFrame showBackButton backButtonFallback="/make-your-own-trip">
       <div className="bg-[var(--coral)] text-[var(--paper)] border-b border-[var(--ink)] overflow-hidden h-[36px] md:h-[42px] flex items-center">
         <div className="marquee-fast text-[12px] md:text-[13px] tracking-[0.22em] uppercase font-bold px-3">
-          <span>{trip.title.toUpperCase()} · VIAJE A MEDIDA · ELIGE TUS FECHAS · SELECCIONA HOTELES · </span>
-          <span aria-hidden>{trip.title.toUpperCase()} · VIAJE A MEDIDA · ELIGE TUS FECHAS · SELECCIONA HOTELES · </span>
+          <span>{trip.title.toUpperCase()} · MAKE YOUR OWN TRIP · CHOOSE YOUR DATES · SELECT HOTELS · </span>
+          <span aria-hidden>{trip.title.toUpperCase()} · MAKE YOUR OWN TRIP · CHOOSE YOUR DATES · SELECT HOTELS · </span>
         </div>
       </div>
+
+      <header className="px-4 md:px-8 pt-6 md:pt-8 bg-[var(--paper)]">
+        <Breadcrumbs
+          items={[
+            { name: "Make your own trip", path: "/make-your-own-trip" },
+            { name: trip.title },
+          ]}
+        />
+        <h1 className="mt-3 text-3xl md:text-5xl font-bold uppercase leading-[0.95]">
+          {trip.title}
+        </h1>
+      </header>
 
       <MotTripHeader
         minDays={trip.min_days}

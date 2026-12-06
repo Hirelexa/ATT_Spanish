@@ -36,14 +36,9 @@ export function WorldMap({
   // Create dotted map instance with crisp resolution
   const map = useMemo(() => new DottedMap({ height: 100, grid: "diagonal" }), []);
 
-  const svgMap = useMemo(() => {
-    return map.getSVG({
-      radius: dotRadius,
-      color: dotColor,
-      shape: "circle",
-      backgroundColor: "transparent",
-    });
-  }, [map, dotColor, dotRadius]);
+  // The dot grid itself is served by src/routes/world-map[.]svg.ts (cached for a
+  // year) instead of being inlined as a ~950 KB data: URI in every HTML response.
+  const mapSrc = `/world-map.svg?color=${encodeURIComponent(dotColor)}&radius=${dotRadius}`;
 
   // Project lat/lng accurately to 800x400 SVG viewBox using DottedMap's own grid calculation
   const projectPoint = (lat: number, lng: number) => {
@@ -60,22 +55,23 @@ export function WorldMap({
     return { x, y };
   };
 
-  const createCurvedPath = (
-    start: { x: number; y: number },
-    end: { x: number; y: number }
-  ) => {
+  const createCurvedPath = (start: { x: number; y: number }, end: { x: number; y: number }) => {
     const midX = (start.x + end.x) / 2;
     const midY = Math.min(start.y, end.y) - 40;
     return `M ${start.x} ${start.y} Q ${midX} ${midY} ${end.x} ${end.y}`;
   };
 
   return (
-    <div className={`w-full aspect-[198/100] bg-[var(--paper,#faf8f5)] relative font-sans select-none overflow-hidden ${className}`}>
+    <div
+      className={`w-full aspect-[198/100] bg-[var(--paper,#faf8f5)] relative font-sans select-none overflow-hidden ${className}`}
+    >
       {/* High-contrast crisp dotted map */}
       <img
-        src={`data:image/svg+xml;utf8,${encodeURIComponent(svgMap)}`}
+        src={mapSrc}
         className="h-full w-full object-cover pointer-events-none select-none opacity-90 transition-opacity duration-300"
-        alt="world map"
+        alt=""
+        aria-hidden
+        decoding="async"
         height="400"
         width="800"
         draggable={false}

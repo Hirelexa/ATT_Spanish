@@ -1,0 +1,8 @@
+{
+  "base": "http://localhost:3000",
+  "checked": 153,
+  "passed": 153,
+  "failed": 0,
+  "failures": [],
+  "generatedAt": "2026-11-06T05:46:54.357Z"
+}

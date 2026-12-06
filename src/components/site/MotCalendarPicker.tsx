@@ -1,19 +1,21 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Check, Calendar as CalendarIcon } from "lucide-react";
+import { formatDateDMY, parseISODate, todayISO } from "@/lib/dates";
 
 export interface MotCalendarPickerProps {
-  availableDates: string[];
+  availableDates: string[]; // ISO Date strings e.g. ["2027-04-05", "2027-04-07", ...]
   selectedDate: string;
   onSelectDate: (dateStr: string) => void;
   startingPrice?: number;
 }
 
 const MONTH_NAMES = [
-  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December"
 ];
 
-const WEEKDAY_NAMES = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"];
+// Weeks start on Monday (European calendars, client feedback 25/11 #2.4).
+const WEEKDAY_NAMES = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
 export function MotCalendarPicker({
   availableDates,
@@ -21,16 +23,16 @@ export function MotCalendarPicker({
   onSelectDate,
   startingPrice = 1250,
 }: MotCalendarPickerProps) {
+  // Local calendar days: `new Date("2027-04-01")` is UTC midnight, i.e. 31 March
+  // (and the March page) anywhere west of Greenwich.
   const getInitialDate = () => {
-    if (selectedDate) {
-      const d = new Date(selectedDate);
-      if (!isNaN(d.getFullYear())) return d;
-    }
+    const selected = parseISODate(selectedDate);
+    if (selected) return selected;
     if (availableDates && availableDates.length > 0) {
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const upcoming = availableDates.find((d) => d >= todayIso) || availableDates[0];
-      const d = new Date(upcoming);
-      if (!isNaN(d.getFullYear())) return d;
+      const today = todayISO();
+      const upcoming = availableDates.find((d) => d >= today) || availableDates[0];
+      const d = parseISODate(upcoming);
+      if (d) return d;
     }
     return new Date();
   };
@@ -71,7 +73,8 @@ export function MotCalendarPicker({
   };
 
   const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-  const firstDayOfWeek = new Date(currentYear, currentMonth, 1).getDay();
+  // Blank cells before the 1st, Monday-first (getDay(): 0 = Sunday).
+  const firstDayOfWeek = (new Date(currentYear, currentMonth, 1).getDay() + 6) % 7;
 
   const dateSet = new Set(availableDates);
 
@@ -97,6 +100,7 @@ export function MotCalendarPicker({
 
   return (
     <div className="bg-[var(--paper)] border-2 border-[var(--ink)] p-4 md:p-6 shadow-[4px_4px_0_0_var(--ink)] space-y-4 font-mono text-[var(--ink)]">
+      {/* Calendar Header / Month Nav */}
       <div className="flex items-center justify-between border-b border-[var(--ink)] pb-4">
         <div className="flex items-center gap-2">
           <CalendarIcon className="w-5 h-5 text-[var(--coral)] stroke-[3]" />
@@ -105,7 +109,7 @@ export function MotCalendarPicker({
               {MONTH_NAMES[currentMonth]} {currentYear}
             </h3>
             <p className="text-[11px] font-bold uppercase text-[var(--ink)]/60">
-              Seleccione una fecha de salida disponible
+              Select an available start date
             </p>
           </div>
         </div>
@@ -114,6 +118,7 @@ export function MotCalendarPicker({
           <button
             type="button"
             onClick={handlePrevMonth}
+            aria-label="Previous month"
             className="w-8 h-8 border border-[var(--ink)] bg-[var(--paper)] shadow-[2px_2px_0_0_var(--ink)] hover:bg-[var(--coral)] hover:text-white transition flex items-center justify-center cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4 stroke-[3]" />
@@ -121,6 +126,7 @@ export function MotCalendarPicker({
           <button
             type="button"
             onClick={handleNextMonth}
+            aria-label="Next month"
             className="w-8 h-8 border border-[var(--ink)] bg-[var(--paper)] shadow-[2px_2px_0_0_var(--ink)] hover:bg-[var(--coral)] hover:text-white transition flex items-center justify-center cursor-pointer"
           >
             <ChevronRight className="w-4 h-4 stroke-[3]" />
@@ -128,6 +134,7 @@ export function MotCalendarPicker({
         </div>
       </div>
 
+      {/* Weekday Headers */}
       <div className="grid grid-cols-7 gap-1 text-center text-[10px] sm:text-xs font-extrabold uppercase text-[var(--ink)]">
         {WEEKDAY_NAMES.map((w) => (
           <div key={w} className="py-1 truncate">
@@ -136,6 +143,7 @@ export function MotCalendarPicker({
         ))}
       </div>
 
+      {/* Days Grid */}
       <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
         {daysGrid.map((cell, idx) => {
           if (!cell) {
@@ -183,13 +191,14 @@ export function MotCalendarPicker({
         })}
       </div>
 
+      {/* Selected Date Indicator Banner */}
       {selectedDate && (
         <div className="bg-[var(--paleblue)] border border-[var(--ink)] p-2.5 sm:p-3 shadow-[2px_2px_0_0_var(--ink)] flex items-center justify-between text-[11px] sm:text-xs font-extrabold uppercase flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Check className="w-4 h-4 text-[var(--coral)] stroke-[3] shrink-0" />
-            <span>Fecha de inicio seleccionada: <strong>{selectedDate}</strong></span>
+            <span>Selected Start Date: <strong>{formatDateDMY(selectedDate)}</strong></span>
           </div>
-          <span className="text-[10px] tracking-widest text-[var(--coral)]">SALIDA PRIVADA</span>
+          <span className="text-[10px] tracking-widest text-[var(--coral)]">PRIVATE DEPARTURE</span>
         </div>
       )}
     </div>

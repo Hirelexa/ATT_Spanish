@@ -1,8 +1,13 @@
-import type { Trip, TripPackage, TripAddon } from "@/components/site/TripCard";
+import type { GalleryItem, Trip, TripPackage, TripAddon } from "@/components/site/TripCard";
 import { latLngToMapPercent } from "@/lib/mapCoordinates";
 import { TRIPS } from "@/data/trips";
 import { createServerFn } from "@tanstack/react-start";
-import { getSiteLang } from "@/lib/i18n";
+import { cmsLang, getSiteLang } from "@/lib/i18n";
+import { parseSeoOverrides, type SeoOverrideMap } from "@/lib/seoOverrides";
+import { sanitizeFrame, type ImageFrame } from "@/lib/frame";
+import { formatDateRangeDMY } from "@/lib/dates";
+import { LEGACY_PAST_SLUGS, staticFallbackTrips } from "@/lib/tripTypes";
+import { upcomingDepartures } from "@/lib/nextDepartures";
 import hero from "@/assets/hero-architecture.jpg";
 import barcelona from "@/assets/trip-barcelona.jpg";
 import chicago from "@/assets/trip-chicago.jpg";
@@ -12,15 +17,8 @@ if (typeof process !== "undefined" && process.env) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 }
 
-// Trip listing/detail + bookings live in we_travel_service, mounted under /we-travel by main.py.
-const WE_TRAVEL_API_BASE_URL =
-  import.meta.env.VITE_API_URL ??
-  (import.meta.env.VITE_API_BASE_URL
-    ? `${import.meta.env.VITE_API_BASE_URL}/public`
-    : "http://localhost:8000/we-travel/api/v1/public");
-// site-stats isn't a "public" sub-route like tours/destinations — it's mounted at
-// we_travel_service's /api/v1/site-stats root, so strip the "/public" suffix.
-const WE_TRAVEL_API_ROOT_URL = WE_TRAVEL_API_BASE_URL.replace(/\/public$/, "");
+// Trip listing/detail + bookings live in we_travel_service (see lib/apiBase).
+import { WE_TRAVEL_API_BASE_URL, WE_TRAVEL_API_ROOT_URL } from "@/lib/apiBase";
 // Inquiries/newsletter have no equivalent route in we_travel_service yet, so they still go
 // to trip-service, which already implements them.
 const TRIP_SERVICE_API_BASE_URL =
@@ -81,8 +79,26 @@ type PublicTourListItem = {
   departureDate?: string | null;
   returnDate?: string | null;
   originalPrice?: string | null;
+  /**
+   * Client 05/12 #2/#4 (contract C1): Admin "Published price". `price` is the
+   * price to show, `originalPrice` the struck-through real price when a
+   * reduced price is published, `clubPrice` the Club members' price line.
+   */
+  clubPrice?: string | null;
+  priceDisplay?: "real" | "reduced" | "club" | "all" | string | null;
+  /** Framing of the cover photo (client 05/12 #24, contract C2). */
+  heroImageFrame?: unknown;
   discountCode?: string | null;
   discountInfo?: string | null;
+  duration?: string | null;
+  duration_days?: number | null;
+  /** Client trip type computed by the backend (we_travel crud.trip_type_of). */
+  tripType?: "open" | "past" | "catalogue" | null;
+  /** Itinerary places (day titles, overnight cities, hotels) for the searcher. */
+  searchText?: string | null;
+  /** Only with `?upcoming=true`: next departure (ISO day, after today in Madrid) and its return. */
+  nextDepartureDate?: string | null;
+  nextReturnDate?: string | null;
 };
 
 type PublicTourProgramDay = { date: string; title: string; body: string; images?: string[] };
@@ -119,9 +135,29 @@ type PublicTourDetail = PublicTourListItem & {
   addons: string[];
   packages?: TripPackage[];
   addonsDetailed?: TripAddon[];
-  checkoutQuestions?: unknown[];
-  tasks?: unknown[];
-  postBookingTasks?: unknown[];
+  customParagraphs?: {
+    title?: string | null;
+    content?: string | null;
+    contentHtml?: string | null;
+  }[];
+  hasProgramPdf?: boolean;
+  /** "About this trip" exactly as written in the admin editor (sanitized HTML). */
+  descriptionHtml?: string | null;
+  galleryItems?: {
+    url: string;
+    caption?: string | null;
+    alt?: string | null;
+    day?: number | null;
+    /** Admin "Adjust framing" (client 05/12 #24): {x, y, zoom, fit}. */
+    frame?: unknown;
+  }[];
+  allowOwnAccommodation?: boolean;
+  /** Booking defaults / the trip's own policy (platform tests 25/11 #2.15). */
+  bookingLeadDays?: number | null;
+  cancellationTerms?: { period: string; charge: string }[];
+  cancellationNote?: string | null;
+  /** Served through a signed admin preview link (draft / unpublished trip). */
+  isPreview?: boolean;
 };
 
 type PublicTourListResponse = {
@@ -136,6 +172,12 @@ type TripListParams = {
   limit?: number;
   source?: string;
   slugs?: string[];
+  /**
+   * "Next departures" (client feedback 02/12 §1.4): only trips with a departure
+   * after today (Europe/Madrid), soonest first — filtered by the backend
+   * (`?upcoming=true`) and re-checked here by lib/nextDepartures.
+   */
+  upcoming?: boolean;
 };
 
 export type Destination = {
@@ -148,10 +190,15 @@ export type Destination = {
   sourceUrl?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  /** Admin → Destinations "Featured" switch of this (Trips) record (client 23/11 §8.2). */
+  isFeatured?: boolean;
 };
 
 type DestinationListResponse = {
-  data: Destination[];
+  data: (Destination & {
+    is_featured?: boolean | null;
+    destination_type?: "tours" | "trips" | "both" | null;
+  })[];
   meta: { total: number; page: number | null; limit: number | null };
 };
 
@@ -166,7 +213,24 @@ async function apiFetch<T>(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail ?? body.error ?? `Request failed with status ${res.status}`);
+    // FastAPI may answer with a structured detail ({code, message}), e.g. the 409
+    // "club_already_registered" of a second Club application (client 02/12 §1.3):
+    // keep its readable message and expose the HTTP status and code on the error
+    // (own properties survive the server-function hop) so forms can react.
+    const detail = body?.detail;
+    const structured =
+      detail && typeof detail === "object" && !Array.isArray(detail)
+        ? (detail as { code?: unknown; message?: unknown })
+        : null;
+    const message =
+      (typeof structured?.message === "string" ? structured.message : null) ??
+      (typeof detail === "string" ? detail : null) ??
+      (typeof body?.error === "string" ? body.error : null) ??
+      `Request failed with status ${res.status}`;
+    throw Object.assign(new Error(message), {
+      status: res.status,
+      ...(typeof structured?.code === "string" ? { code: structured.code } : {}),
+    });
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -230,7 +294,10 @@ export function normalizeTripStatus(
     const allFull = departures.every(
       (d) =>
         (d.availableSlots !== undefined && d.availableSlots !== null && d.availableSlots <= 0) ||
-        (d.capacity !== undefined && d.capacity !== null && d.capacity > 0 && (d.booked ?? 0) >= d.capacity)
+        (d.capacity !== undefined &&
+          d.capacity !== null &&
+          d.capacity > 0 &&
+          (d.booked ?? 0) >= d.capacity),
     );
     if (allFull) {
       return "Full";
@@ -270,106 +337,73 @@ export function fixImageUrl(url?: string | null): string {
   return url;
 }
 
+const HOURS_ONLY_RE = /^\s*\d+(?:[.,]\d+)?\s*h(?:ours?|rs?)?\s*$/i;
+
+/**
+ * Trip length shown on cards, headers and meta descriptions (client 05/12
+ * #22, contract C6): duration_days -> departure/return span -> the first text
+ * candidate that is not an hours value. The WordPress import stored a
+ * placeholder "4h" Duration on most multi-day trips, so an hours-only text is
+ * skipped (never shown for a trip) and the next candidate is used. Callers
+ * pass the API's own values first and the static copy (exact slug only) last.
+ */
+export function tripDuration(
+  span: {
+    duration_days?: number | null;
+    departureDate?: string | null;
+    returnDate?: string | null;
+  },
+  ...candidates: Array<string | null | undefined>
+): string | undefined {
+  if (span.duration_days && span.duration_days > 0) {
+    return `${span.duration_days} ${span.duration_days === 1 ? "day" : "days"}`;
+  }
+  if (span.departureDate && span.returnDate) {
+    const start = Date.parse(span.departureDate.slice(0, 10));
+    const end = Date.parse(span.returnDate.slice(0, 10));
+    if (!Number.isNaN(start) && !Number.isNaN(end) && end >= start) {
+      const days = Math.round((end - start) / 86_400_000) + 1;
+      return `${days} ${days === 1 ? "day" : "days"}`;
+    }
+  }
+  const candidate = candidates.find((c) => c && c.trim() && !HOURS_ONLY_RE.test(c));
+  return candidate ? candidate.trim() : undefined;
+}
+
+/** "N days" from the number of programme days, or undefined. */
+function programDuration(program?: unknown[] | null): string | undefined {
+  const days = Array.isArray(program) ? program.length : 0;
+  return days > 0 ? `${days} ${days === 1 ? "day" : "days"}` : undefined;
+}
+
+/**
+ * Old short slugs that point at the same trip as a static entry (old links and
+ * the API-down fallback only; no live API slug uses them). Reviewed 05/12:
+ * the previous keyword rules matched unrelated trips (client #22/#23:
+ * "contemporary-architecture-london-olympics" became Japan, 12 days;
+ * "architecture-trip-to-oslo-norway" took the static Oslo "5 days").
+ */
+const STATIC_TRIP_ALIASES: Readonly<Record<string, string>> = {
+  inhotim: "architectural-trip-to-brazil",
+  brazil: "architectural-trip-to-brazil",
+  brasil: "architectural-trip-to-brazil",
+  niemeyer: "brazilian-architecture-niemeyer",
+};
+
+/**
+ * Static copy (src/data/trips.ts) of a trip: exact slug match (optionally
+ * "/trips/<slug>"), or an alias above. No keyword or prefix matching.
+ */
 export function findStaticTrip(slug: string): Trip | undefined {
   if (!slug) return undefined;
-  const target = slug.toLowerCase().trim();
-  const cleanSlug = target.replace(/^\/?(trips\/)?/, "");
-
-  // 1. Exact match on full slug or clean slug
-  const exact = TRIPS.find(
-    (t) => t.slug.toLowerCase() === target || t.slug.toLowerCase() === cleanSlug,
-  );
-  if (exact) return exact;
-
-  // 2. Disambiguated destination / slug lookups:
-  // Brazil: Distinct handling for Inhotim Edition vs Niemeyer
-  if (cleanSlug.includes("inhotim") || cleanSlug.includes("architectural-trip-to-brazil")) {
-    const brazilInhotim = TRIPS.find((t) => t.slug === "architectural-trip-to-brazil");
-    if (brazilInhotim) return brazilInhotim;
-  }
-  if (cleanSlug.includes("niemeyer") || cleanSlug.includes("brazilian-architecture")) {
-    const niemeyer = TRIPS.find((t) => t.slug === "brazilian-architecture-niemeyer");
-    if (niemeyer) return niemeyer;
-  }
-  if (cleanSlug === "brazil" || cleanSlug === "brasil") {
-    const brazil = TRIPS.find((t) => t.slug === "architectural-trip-to-brazil");
-    if (brazil) return brazil;
-  }
-
-  // Chicago:
-  if (cleanSlug.includes("chicago")) {
-    const chicago = TRIPS.find((t) => t.slug === "architecture-trip-to-chicago");
-    if (chicago) return chicago;
-  }
-
-  // Finland / Aalto:
-  if (cleanSlug.includes("helsinki")) {
-    const helsinki = TRIPS.find((t) => t.slug === "architecture-trip-to-helsinki-alvar-aalto");
-    if (helsinki) return helsinki;
-  }
-  if (cleanSlug.includes("aalto")) {
-    const aalto =
-      TRIPS.find((t) => t.slug === cleanSlug) ||
-      TRIPS.find((t) => t.slug === "architecture-trip-to-helsinki-alvar-aalto");
-    if (aalto) return aalto;
-  }
-
-  // France:
-  if (cleanSlug.includes("south-of-france")) {
-    const southFrance = TRIPS.find((t) => t.slug === "trip-architecture-south-of-france");
-    if (southFrance) return southFrance;
-  }
-  if (cleanSlug.includes("firminy") || cleanSlug.includes("nouvel")) {
-    const firminy = TRIPS.find((t) => t.slug === "french-architecture-firminy-le-corbusier-jean-nouvel");
-    if (firminy) return firminy;
-  }
-  if (cleanSlug.includes("architecture-of-france")) {
-    const archFrance = TRIPS.find((t) => t.slug === "architecture-of-france");
-    if (archFrance) return archFrance;
-  }
-
-  // Argentina & Uruguay:
-  if (cleanSlug.includes("argentina") || cleanSlug.includes("uruguay")) {
-    const arg = TRIPS.find((t) => t.slug === "architecture-trip-to-argentinauruguay");
-    if (arg) return arg;
-  }
-
-  // Morocco:
-  if (cleanSlug.includes("moroc") || cleanSlug.includes("rabat") || cleanSlug.includes("casablanca")) {
-    const morocco = TRIPS.find(
-      (t) => t.slug === "a-journey-through-moroccan-architecture-rabat-casablanca-marrakech",
-    );
-    if (morocco) return morocco;
-  }
-
-  // Japan:
-  if (cleanSlug.includes("japan-2")) {
-    const japan2 = TRIPS.find((t) => t.slug === "architecture-trip-to-japan-2");
-    if (japan2) return japan2;
-  }
-  if (cleanSlug.includes("tradition") || cleanSlug.includes("contemporary")) {
-    const japanCopy = TRIPS.find(
-      (t) => t.slug === "architecture-trip-to-japan-tradition-contemporary-copy",
-    );
-    if (japanCopy) return japanCopy;
-  }
-  if (cleanSlug === "japan") {
-    const japan = TRIPS.find((t) => t.slug === "japan");
-    if (japan) return japan;
-  }
-
-  // Oslo:
-  if (cleanSlug.includes("oslo")) {
-    const oslo = TRIPS.find((t) => t.slug === "oslo" || t.slug === "architecture-trip-to-oslo-norway");
-    if (oslo) return oslo;
-  }
-
-  // 3. Fallback prefix matching (exact slug start only)
-  return TRIPS.find(
-    (t) =>
-      cleanSlug.startsWith(t.slug) ||
-      t.slug.startsWith(cleanSlug),
-  );
+  const cleanSlug = slug
+    .toLowerCase()
+    .trim()
+    .replace(/^\/?(trips\/)?/, "")
+    .replace(/\/+$/, "");
+  if (!cleanSlug) return undefined;
+  const wanted = STATIC_TRIP_ALIASES[cleanSlug] ?? cleanSlug;
+  return TRIPS.find((t) => t.slug.toLowerCase() === wanted);
 }
 
 /**
@@ -452,6 +486,12 @@ export function formatTripDates(
     val.trim() === "-" ||
     val.trim() === "—";
 
+  // Real departure dates are shown as DD/MM/YYYY (client request, 25/11).
+  if (departureDate && departureDate.trim() !== "" && parseDateSafe(departureDate.slice(0, 10))) {
+    const range = formatDateRangeDMY(departureDate.slice(0, 10), returnDate ? returnDate.slice(0, 10) : null);
+    if (range) return range;
+  }
+
   if (!isPlaceholder(itemDates)) {
     return itemDates!.trim();
   }
@@ -500,7 +540,7 @@ export function formatTripDates(
     return staticDates!.trim();
   }
 
-  return "Fechas a petición";
+  return "Dates on request";
 }
 
 const KNOWN_DESTINATION_COORDS: Record<
@@ -540,7 +580,6 @@ const KNOWN_DESTINATION_COORDS: Record<
   argentina: { lat: -34.6037, lng: -58.3816, country: "Argentina", continent: "South America" },
   uruguay: { lat: -34.8833, lng: -56.1667, country: "Uruguay", continent: "South America" },
   montevideo: { lat: -34.9011, lng: -56.1645, country: "Uruguay", continent: "South America" },
-  brazil: { lat: -15.7975, lng: -47.8919, country: "Brazil", continent: "South America" },
   brasilia: { lat: -15.7975, lng: -47.8919, country: "Brazil", continent: "South America" },
   "rio de janeiro": { lat: -22.9068, lng: -43.1729, country: "Brazil", continent: "South America" },
   "sao paulo": { lat: -23.5505, lng: -46.6333, country: "Brazil", continent: "South America" },
@@ -657,56 +696,24 @@ function resolveTripCoords(
   return { lat: null, lng: null };
 }
 
-const SPANISH_TRIP_TITLES: Record<string, string> = {
-  "alvar-aalto-architecture": "Finlandia: Alvar Aalto",
-  "ancient-indian-architecture-chandigarh-le-corbusier": "Arquitectura india: Chandigarh y Le Corbusier",
-  "modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito": "Arquitectura japonesa: Metabolismo, Tadao Ando y Toyo Ito",
-  "spanish-architecture-catalan-modernism": "Arquitectura española: Modernismo catalán",
-  "dutch-architecture": "Arquitectura holandesa",
-  "cultural-activities": "Actividades culturales",
-};
-
-function normalizeCountryEs(rawCountry?: string | null): string {
-  if (!rawCountry) return "Mundial";
-  const trimmed = rawCountry.trim();
-  const lower = trimmed.toLowerCase();
-  if (lower === "porcelana") return "China";
-  if (lower.includes("denmark") && lower.includes("sweden")) return "Dinamarca y Suecia";
-  if (lower.includes("copenhague") || lower.includes("dinamarca") || lower.includes("denmark")) return "Dinamarca";
-  if (lower.includes("glasgow") || lower.includes("edinburgh") || lower.includes("reino unido") || lower.includes("united kingdom")) return "Reino Unido";
-  if (lower.includes("oslo") || lower.includes("norway") || lower.includes("noruega")) return "Noruega";
-  if (lower.includes("marrocco") || lower.includes("marruecos") || lower.includes("morocco")) return "Marruecos";
-  if (lower.includes("chicago") || lower.includes("estados unidos") || lower.includes("ee. uu") || lower.includes("usa")) {
-    if (lower.includes("vancouver") || lower.includes("canad")) return "Estados Unidos y Canadá";
-    return "Estados Unidos";
-  }
-  if (lower.includes("seattle") && lower.includes("vancouver")) return "Estados Unidos y Canadá";
-  if (lower.includes("brasil") || lower.includes("brazil")) return "Brasil";
-  if (lower.includes("venice") || lower.includes("venecia") || lower.includes("milán") || lower.includes("milan") || lower.includes("italia") || lower.includes("roma")) return "Italia";
-  if (lower.includes("seville") || lower.includes("sevilla") || lower.includes("barcelona") || lower.includes("españa") || lower.includes("spain")) return "España";
-  if (lower.includes("helsinki") || lower.includes("finland")) return "Finlandia";
-  if (lower.includes("buenos aires") || lower.includes("argentina")) return "Argentina";
-  if (lower.includes("marsella") || lower.includes("francia") || lower.includes("france")) return "Francia";
-  if (lower.includes("tokio") || lower.includes("tokyo") || lower.includes("japón") || lower.includes("japan")) return "Japón";
-  if (lower.includes("indonesia") || lower.includes("indonésie")) return "Indonesia";
-  if (lower === "worldwide") return "Mundial";
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-}
-
-function formatDurationEs(d?: string | null): string | undefined {
-  if (!d) return undefined;
-  return d
-    .replace(/\bdays\b/gi, "días")
-    .replace(/\bday\b/gi, "día")
-    .replace(/\bhours\b/gi, "horas")
-    .replace(/\bhour\b/gi, "hora");
-}
-
 // The map pin is derived from the trip's destination country (approximate centroid).
 // month/dates come straight from the backend (crud._trip_calendar_info), which
 // derives them from the trip's real Tour departures — never hardcoded here.
-function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip {
+export function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip {
+  // Exact slug only (client 05/12 #22/#23): the static copy fills gaps, the
+  // API's own values (country, duration, programme, image...) always win.
   const staticMatch = findStaticTrip(item.slug);
+  // The backend's tripType (crud.trip_type_of — the same rule as the admin
+  // tabs) is used as-is (platform tests 25/11 #1.1); the hard-coded slug lists
+  // and the static data only apply to payloads without it.
+  const sentType =
+    item.tripType === "open" || item.tripType === "past" || item.tripType === "catalogue"
+      ? item.tripType
+      : null;
+  // The static copy's hard-coded dates never stand in for a trip the backend
+  // has typed: they age (client T6 — e.g. Argentina 18–29 Nov 2026 shown as
+  // upcoming after it had passed).
+  const staticDepartures = sentType ? [] : (staticMatch?.departures ?? []);
 
   const rawDepartures =
     item.departures && item.departures.length > 0
@@ -725,52 +732,122 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
               availableSlots: 10,
             },
           ]
-        : (staticMatch?.departures ?? []);
+        : staticDepartures;
 
-  const departures = rawDepartures.length > 0 ? rawDepartures : (staticMatch?.departures ?? []);
+  const departures = rawDepartures.length > 0 ? rawDepartures : staticDepartures;
 
   const departureDate =
-    departures[0]?.date ?? item.departureDate ?? staticMatch?.departureDate ?? undefined;
+    departures[0]?.date ??
+    item.departureDate ??
+    (sentType ? undefined : staticMatch?.departureDate) ??
+    undefined;
   const returnDate =
-    departures[0]?.returnDate ?? item.returnDate ?? staticMatch?.returnDate ?? undefined;
+    departures[0]?.returnDate ??
+    item.returnDate ??
+    (sentType ? undefined : staticMatch?.returnDate) ??
+    undefined;
 
-  const month = deriveMonth(item.month, departureDate, staticMatch?.month);
-  const dates = formatTripDates(item.dates, departureDate, returnDate, staticMatch?.dates);
+  const staticText = sentType ? undefined : staticMatch;
+  const month = deriveMonth(item.month, departureDate, staticText?.month);
+  const dates = formatTripDates(item.dates, departureDate, returnDate, staticText?.dates);
 
-  const status =
-    staticMatch?.status ?? normalizeTripStatus(item.status, returnDate ?? departureDate, item.departures ?? departures);
+  // A trip only becomes "Past" once its LAST departure has ended — the first
+  // departure may already be over while a later one is still bookable.
+  const lastEnd = departures
+    .map((d) => (d.returnDate ?? d.date ?? "").slice(0, 10))
+    .filter(Boolean)
+    .sort()
+    .pop();
+  const status = sentType
+    ? sentType === "past"
+      ? "Past"
+      : sentType === "catalogue"
+        ? "Open"
+        : normalizeTripStatus(item.status, lastEnd ?? returnDate ?? departureDate, item.departures ?? departures)
+    : LEGACY_PAST_SLUGS.has(item.slug)
+      ? "Past"
+      : (staticMatch?.status ??
+        normalizeTripStatus(
+          item.status,
+          lastEnd ?? returnDate ?? departureDate,
+          item.departures ?? departures,
+        ));
   const resolvedCoords = resolveTripCoords(item, staticMatch, textSource);
   const resolvedLat = resolvedCoords.lat;
   const resolvedLng = resolvedCoords.lng;
+  // Country: the reviewed static copy of THIS trip (exact slug / alias only —
+  // never a fuzzy match, which put "Japan" on the London trip, #22) holds the
+  // clean editorial name ("Japan", "Brazil", "USA") where the admin data has
+  // "Tokyo", "Brasil", "Chicago, Illinois, Ee. Uu."…; every other trip shows
+  // the API country.
   const resolvedCountry =
-    staticMatch?.country ?? (item.country || resolvedCoords.country || item.city || "Mundial");
+    staticMatch?.country ||
+    item.country?.trim() ||
+    resolvedCoords.country ||
+    item.city ||
+    "Worldwide";
   const resolvedContinent = item.continent ?? resolvedCoords.continent ?? undefined;
 
-  const defaultDestination = "Viaje de Arquitectura";
-  const defaultPrice = "Bajo petición";
+  const lang = getSiteLang();
+  const defaultDestination =
+    lang === "es"
+      ? "Viaje de Arquitectura"
+      : lang === "fr"
+        ? "Voyage d'Architecture"
+        : "Architectural Trip";
+  const defaultPrice =
+    lang === "es" ? "Bajo petición" : lang === "fr" ? "Sur demande" : "On request";
 
   const isNiemeyerOrBrazil =
     (item.slug?.includes("niemeyer") || item.slug?.includes("brazilian-architecture")) &&
     item.slug !== "architectural-trip-to-brazil" &&
     staticMatch?.slug !== "architectural-trip-to-brazil";
 
-  let finalPrice = isNiemeyerOrBrazil
+  const finalPrice = isNiemeyerOrBrazil
     ? defaultPrice
-    : item.price && item.price !== "On request" && item.price !== "A petición" && item.price !== "Sur demande" && item.price !== "Bajo petición"
+    : item.price &&
+        item.price !== "On request" &&
+        item.price !== "A petición" &&
+        item.price !== "Sur demande"
       ? item.price
-      : staticMatch?.price && staticMatch.price !== "On request" && staticMatch.price !== "A petición" && staticMatch.price !== "Sur demande" && staticMatch.price !== "Bajo petición"
+      : staticMatch?.price &&
+          staticMatch.price !== "On request" &&
+          staticMatch.price !== "A petición" &&
+          staticMatch.price !== "Sur demande"
         ? staticMatch.price
         : (metaValue(item.meta, "Price") ?? staticMatch?.price ?? defaultPrice);
 
-  if (/on request|a petici[oó]n|bajo petici[oó]n|sur demande/i.test(finalPrice)) {
-    finalPrice = "Bajo petición";
-  }
+  const finalMonth = isNiemeyerOrBrazil
+    ? lang === "es"
+      ? "Fechas a petición"
+      : lang === "fr"
+        ? "Sur demande"
+        : "Dates on request"
+    : month;
 
-  const finalMonth = isNiemeyerOrBrazil ? "Fechas a petición" : month;
-  const finalDates = isNiemeyerOrBrazil ? "Fechas a petición" : dates;
-  const finalDepartures = isNiemeyerOrBrazil ? [] : departures;
-  // Catalog trips stay offered on request even after a past edition, so they're never "Completed".
-  const isCatalog = CATALOG_TRIP_SLUGS.has(item.slug);
+  const finalDates = isNiemeyerOrBrazil
+    ? lang === "es"
+      ? "Fechas a petición"
+      : lang === "fr"
+        ? "Sur demande"
+        : "Dates on request"
+    : dates;
+
+  // Trip "tags" (client definition, Nov 2026):
+  //  - Open trip: has specific dates.
+  //  - Past trip: its dates have passed (moved there automatically).
+  //  - Catalogue / other trips: no established date — never shows dates.
+  // Catalogue = the curated catalogue list, or any live trip with no dates at all.
+  const hasDates = departures.length > 0 || Boolean(item.departureDate);
+  // The backend's tripType (admin "Trip type" + dates, Past set automatically)
+  // wins; the slug lists below only cover payloads from before that field.
+  // Legacy WordPress editions in LEGACY_PAST_SLUGS stay Past either way —
+  // their dates were never imported, so they would otherwise read as Catalogue.
+  const backendType = sentType;
+  const isCatalog = backendType
+    ? backendType === "catalogue"
+    : CATALOG_TRIP_SLUGS.has(item.slug) || (!hasDates && status !== "Past" && !isNiemeyerOrBrazil);
+  const finalDepartures = isNiemeyerOrBrazil || isCatalog ? [] : departures;
 
   const extractedOriginalPrice =
     item.originalPrice ??
@@ -797,37 +874,56 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
     staticMatch?.discountInfo ??
     undefined;
 
-  let resolvedDestination =
-    SPANISH_TRIP_TITLES[item.slug] ||
-    item.title ||
-    staticMatch?.destination ||
-    defaultDestination;
-
-  if (resolvedDestination && resolvedDestination.length > 0) {
-    resolvedDestination = resolvedDestination.charAt(0).toUpperCase() + resolvedDestination.slice(1);
-  }
+  const tripType = backendType ?? (isCatalog ? "catalogue" : status === "Past" ? "past" : "open");
+  // Catalogue trips never show a price — no price line at all (#1.3).
+  const isCatalogueType = tripType === "catalogue";
+  // Club members' price line (client 05/12 #2/#4), only when the backend sends it.
+  const clubPrice =
+    typeof item.clubPrice === "string" && item.clubPrice.trim() ? item.clubPrice.trim() : undefined;
 
   return {
     slug: item.slug,
+    tripType,
+    searchText: item.searchText ?? undefined,
     mapCategoryOverride: isCatalog ? "catalog" : undefined,
-    destination: resolvedDestination,
-    country: normalizeCountryEs(resolvedCountry),
+    destination: cleanTripTitle(item.title) || staticMatch?.destination || defaultDestination,
+    city: item.city || undefined,
+    country: resolvedCountry,
     continent: resolvedContinent,
     image: fixImageUrl(item.heroImage),
-    month: finalMonth,
-    dates: finalDates,
-    departureDate: isNiemeyerOrBrazil ? undefined : departureDate,
-    returnDate: isNiemeyerOrBrazil ? undefined : returnDate,
-    price: finalPrice,
-    originalPrice: isNiemeyerOrBrazil ? undefined : extractedOriginalPrice,
-    discountCode: isNiemeyerOrBrazil ? undefined : extractedDiscountCode,
-    discountInfo: isNiemeyerOrBrazil ? undefined : extractedDiscountInfo,
-    status: isNiemeyerOrBrazil
-      ? "Fechas a petición"
-      : isCatalog && status === "Completed"
-        ? "Open"
-        : status,
-    duration: formatDurationEs(staticMatch?.duration ?? metaValue(item.meta, "Duration")),
+    heroImageFrame: sanitizeFrame(item.heroImageFrame),
+    month: isCatalog ? "" : finalMonth,
+    dates: isCatalog ? "" : finalDates,
+    departureDate: isNiemeyerOrBrazil || isCatalog ? undefined : departureDate,
+    returnDate: isNiemeyerOrBrazil || isCatalog ? undefined : returnDate,
+    price: isCatalogueType ? "" : finalPrice,
+    originalPrice: isNiemeyerOrBrazil || isCatalogueType ? undefined : extractedOriginalPrice,
+    clubPrice: isNiemeyerOrBrazil || isCatalogueType ? undefined : clubPrice,
+    priceDisplay: typeof item.priceDisplay === "string" ? item.priceDisplay : undefined,
+    discountCode: isNiemeyerOrBrazil || isCatalogueType ? undefined : extractedDiscountCode,
+    discountInfo: isNiemeyerOrBrazil || isCatalogueType ? undefined : extractedDiscountInfo,
+    status:
+      backendType === "past"
+        ? "Past"
+        : isNiemeyerOrBrazil
+          ? lang === "es"
+            ? "Fechas a petición"
+            : lang === "fr"
+              ? "Sur demande"
+              : "Dates on request"
+          : isCatalog && (status === "Completed" || status === "Past")
+            ? "Open"
+            : status,
+    duration: tripDuration(
+      {
+        duration_days: item.duration_days,
+        departureDate: isNiemeyerOrBrazil ? undefined : departureDate,
+        returnDate: isNiemeyerOrBrazil ? undefined : returnDate,
+      },
+      item.duration,
+      metaValue(item.meta, "Duration"),
+      staticMatch?.duration,
+    ),
     participants: metaValue(item.meta, "Group size") ?? staticMatch?.participants,
     highlightsTag: metaValue(item.meta, "Category") ?? staticMatch?.highlightsTag,
     program: staticMatch?.program ?? [],
@@ -846,7 +942,9 @@ function toTrip(item: PublicTourListItem, textSource?: PublicTourListItem): Trip
         ? latLngToMapPercent(resolvedLat, resolvedLng)
         : undefined,
     departures: finalDepartures,
-    estimatedNextDate: isNiemeyerOrBrazil ? null : (item.estimatedNextDate ?? null),
+    estimatedNextDate: isNiemeyerOrBrazil || isCatalog ? null : (item.estimatedNextDate ?? null),
+    nextDepartureDate: isNiemeyerOrBrazil || isCatalog ? null : (item.nextDepartureDate ?? null),
+    nextReturnDate: isNiemeyerOrBrazil || isCatalog ? null : (item.nextReturnDate ?? null),
     bookingCtaLabel: normalizeBookingCtaLabel(item.bookingCtaLabel),
   };
 }
@@ -865,7 +963,9 @@ export function formatPriceWithSymbolAfter(priceStr?: string | null): string {
   }
 
   // Match currency prefix like "€ 2,650", "€2,650", "$ 1,800", "EUR 2,650"
-  const prefixMatch = trimmed.match(/^([€$£\u20AC\u0024\u00A3]|EUR|USD|GBP|CHF|AUD|CAD)\s*([0-9.,\s]+)$/i);
+  const prefixMatch = trimmed.match(
+    /^([€$£\u20AC\u0024\u00A3]|EUR|USD|GBP|CHF|AUD|CAD)\s*([0-9.,\s]+)$/i,
+  );
   if (prefixMatch) {
     const symbol = prefixMatch[1].trim();
     const amount = prefixMatch[2].trim();
@@ -883,35 +983,70 @@ export function formatPriceWithSymbolAfter(priceStr?: string | null): string {
 
 import { cleanRawMarkup, cleanPriceZeros } from "@/lib/sanitizeProgramText";
 
-function toTripDetail(item: PublicTourDetail): Trip {
+export function toTripDetail(item: PublicTourDetail): Trip {
   const base = toTrip(item);
   const staticMatch = findStaticTrip(item.slug);
-  return {
+  const isCatalog = base.mapCategoryOverride === "catalog";
+  const galleryItems: GalleryItem[] = (item.galleryItems ?? [])
+    .filter((g) => g && g.url)
+    .map((g) => {
+      const frame = sanitizeFrame(g.frame);
+      return {
+        url: fixImageUrl(g.url),
+        caption: g.caption ?? null,
+        alt: g.alt ?? null,
+        day: typeof g.day === "number" && g.day >= 0 ? g.day : null,
+        ...(frame ? { frame } : {}),
+      };
+    });
+  const detail: Trip = {
     ...base,
-    destination: item.title || staticMatch?.destination || base.destination,
+    destination: cleanTripTitle(item.title) || staticMatch?.destination || base.destination,
     continent: item.continent ?? base.continent,
-    month: deriveMonth(
-      item.month,
-      item.departureDate ?? base.departureDate,
-      staticMatch?.month ?? base.month,
-    ),
-    dates: formatTripDates(
-      item.dates,
-      item.departureDate ?? base.departureDate,
-      item.returnDate ?? base.returnDate,
-      staticMatch?.dates ?? base.dates,
-    ),
+    // Catalogue trips never show dates (see toTrip).
+    month: isCatalog
+      ? ""
+      : deriveMonth(
+          item.month,
+          item.departureDate ?? base.departureDate,
+          (item.tripType ? undefined : staticMatch?.month) ?? base.month,
+        ),
+    dates: isCatalog
+      ? ""
+      : formatTripDates(
+          item.dates,
+          item.departureDate ?? base.departureDate,
+          item.returnDate ?? base.returnDate,
+          (item.tripType ? undefined : staticMatch?.dates) ?? base.dates,
+        ),
     price:
-      item.price && item.price !== "On request"
-        ? item.price
-        : staticMatch?.price && staticMatch.price !== "On request"
-          ? staticMatch.price
-          : base.price,
-    status: CATALOG_TRIP_SLUGS.has(item.slug)
-      ? base.status
-      : staticMatch?.status ??
-        normalizeTripStatus(item.status ?? base.status, item.returnDate ?? item.departureDate, item.departures ?? base.departures),
-    duration: item.duration ?? staticMatch?.duration ?? base.duration,
+      base.tripType === "catalogue"
+        ? ""
+        : item.price && item.price !== "On request"
+          ? item.price
+          : staticMatch?.price && staticMatch.price !== "On request"
+            ? staticMatch.price
+            : base.price,
+    status:
+      isCatalog || base.status === "Past" || base.tripType === "past"
+        ? base.tripType === "past"
+          ? "Past"
+          : base.status
+        : (staticMatch?.status ??
+          normalizeTripStatus(
+            item.status ?? base.status,
+            item.returnDate ?? item.departureDate,
+            item.departures ?? base.departures,
+          )),
+    // API values first (client 05/12 #22): the number of programme days
+    // stands in for a missing duration_days until the backend sends it.
+    duration: tripDuration(
+      item,
+      item.duration,
+      metaValue(item.meta, "Duration"),
+      programDuration(item.program),
+      staticMatch?.duration,
+    ),
     intro: item.description?.map(cleanRawMarkup).filter(Boolean).join("\n\n") || staticMatch?.intro,
     program: item.program?.length
       ? item.program.map((p) => ({
@@ -937,19 +1072,20 @@ function toTripDetail(item: PublicTourDetail): Trip {
     bookingConditions: item.bookingConditions?.length
       ? item.bookingConditions.map(cleanRawMarkup)
       : (staticMatch?.bookingConditions ?? []),
-    cancellation: item.cancellation?.length
-      ? item.cancellation.map(cleanRawMarkup)
-      : (staticMatch?.cancellation ?? []),
+    // The trip's own cancellation lines, else the table below (the trip's
+    // policy or Site settings → Booking defaults). The old static table of
+    // data/trips.ts conflicted with the Booking conditions (#2.15).
+    cancellation: item.cancellation?.length ? item.cancellation.map(cleanRawMarkup) : [],
+    cancellationTerms: (item.cancellationTerms ?? []).filter((r) => r && (r.period || r.charge)),
+    cancellationNote: item.cancellationNote ?? null,
+    bookingLeadDays: item.bookingLeadDays ?? null,
+    isPreview: Boolean(item.isPreview),
     included: item.included?.length
       ? item.included.map(cleanRawMarkup)
       : (staticMatch?.included ?? []),
     notIncluded: item.notIncluded?.length
       ? item.notIncluded.map(cleanRawMarkup)
       : (staticMatch?.notIncluded ?? []),
-    // No static/mock fallback: an empty addons array from a successful API
-    // response means the trip genuinely has none (e.g. WordPress source never
-    // had an add-ons list) — falling back to trips.ts mock data here showed
-    // fake placeholder add-ons (e.g. Morocco's "Single supplement · € 290").
     addons: item.addons?.length
       ? item.addons.map((a) => cleanPriceZeros(cleanRawMarkup(a)))
       : (staticMatch?.addons ?? []),
@@ -957,9 +1093,52 @@ function toTripDetail(item: PublicTourDetail): Trip {
     addonsDetailed: item.addonsDetailed?.length
       ? item.addonsDetailed
       : (staticMatch?.addonsDetailed ?? []),
-    checkoutQuestions: item.checkoutQuestions,
-    tasks: item.tasks,
-    postBookingTasks: (item as any).postBookingTasks,
+    customParagraphs: (item.customParagraphs ?? [])
+      .map((p) => ({
+        title: cleanRawMarkup(p.title ?? ""),
+        content: cleanRawMarkup(p.content ?? ""),
+        contentHtml: p.contentHtml ?? undefined,
+      }))
+      .filter((p) => p.title || p.content),
+    hasProgramPdf: Boolean(item.hasProgramPdf),
+    introHtml: item.descriptionHtml ?? undefined,
+    galleryItems,
+    // The backend sends heroImageFrame; until then, the frame of the gallery
+    // photo that is the cover (contract C2).
+    heroImageFrame:
+      base.heroImageFrame ?? galleryItems.find((g) => g.url === base.image)?.frame ?? null,
+    allowOwnAccommodation: Boolean(item.allowOwnAccommodation),
+  };
+  return detail.tripType === "catalogue" ? stripCataloguePrices(detail) : detail;
+}
+
+const PRICE_TEXT_RE = /([€$£]\s?\d|\d[\d.,\s]*\s?(€|\$|£|\b(EUR|USD|GBP|CHF)\b)|\b(EUR|USD|GBP|CHF)\s?\d)/i;
+const PRICE_HEADING_RE = /^\W*(price|prices|precio|precios|prix|tarifs?)\b/i;
+
+/**
+ * Catalogue trips are offered on request: no price, deposit or package price
+ * anywhere (client decision 25/11, #1.3). The backend already strips them; this
+ * also covers the static fallbacks (data/trips.ts) used when a field is empty.
+ */
+export function stripCataloguePrices(trip: Trip): Trip {
+  const noPrice = (line: string) => !PRICE_TEXT_RE.test(line) && !PRICE_HEADING_RE.test(line);
+  return {
+    ...trip,
+    price: "",
+    originalPrice: undefined,
+    clubPrice: undefined,
+    discountCode: undefined,
+    discountInfo: undefined,
+    packages: [],
+    addonsDetailed: [],
+    addons: (trip.addons ?? [])
+      .map((a) => a.replace(/\s*[-–:]\s*(?:[€$£]\s?[\d.,]+|[\d.,]+\s?(?:€|EUR|USD|GBP))\s*$/i, "").trim())
+      .filter((a) => a && noPrice(a)),
+    bookingConditions: (trip.bookingConditions ?? []).filter(noPrice),
+    cancellation: (trip.cancellation ?? []).filter(noPrice),
+    hotels: (trip.hotels ?? []).map((h) => (typeof h === "string" ? h : { ...h, price: null })),
+    transport: (trip.transport ?? []).map((tr) => ({ ...tr, price: null })),
+    bookingCtaLabel: trip.bookingCtaLabel || "Get my budget",
   };
 }
 
@@ -983,7 +1162,7 @@ async function fetchWithMemoryCache<T>(key: string, fetcher: () => Promise<T>): 
   }
 }
 
-async function fetchTripsInternal(params: TripListParams = {}): Promise<Trip[]> {
+export async function fetchTripsInternal(params: TripListParams = {}): Promise<Trip[]> {
   const search = new URLSearchParams();
   search.set("limit", params.limit ? String(params.limit) : "2000");
   search.set("site", "trip");
@@ -991,6 +1170,7 @@ async function fetchTripsInternal(params: TripListParams = {}): Promise<Trip[]> 
   if (lang !== "en") search.set("lang", lang);
   if (params.source) search.set("source", params.source);
   if (params.slugs?.length) search.set("slugs", params.slugs.join(","));
+  if (params.upcoming) search.set("upcoming", "true");
   const qs = search.toString();
 
   let fetchedTrips: Trip[] = [];
@@ -998,31 +1178,22 @@ async function fetchTripsInternal(params: TripListParams = {}): Promise<Trip[]> 
     const res = await apiFetch<PublicTourListResponse>(`/tours${qs ? `?${qs}` : ""}`);
     fetchedTrips = res.data.map((item) => toTrip(item));
   } catch {
-    fetchedTrips = TRIPS.filter(
-      (t) => t.status === "Open" || (t.departures && t.departures.length > 0),
+    // API unreachable: the static copies, without any departure that is over
+    // (client T6). When the API answers, a trip missing from it is NOT added
+    // back from the static data — its hard-coded dates go stale (e.g.
+    // Argentina 18–29 Nov 2026, Brazil Oct 2026 shown as upcoming).
+    fetchedTrips = staticFallbackTrips(
+      TRIPS.filter((t) => t.status === "Open" || (t.departures && t.departures.length > 0)),
     );
   }
 
-  // Ensure canonical scheduled open trips are present if missing from API
-  const SCHEDULED_SLUGS = new Set([
-    "architecture-trip-to-argentinauruguay",
-    "a-journey-through-moroccan-architecture-rabat-casablanca-marrakech",
-    "architectural-trip-to-brazil",
-    "trip-architecture-south-of-france",
-    "architecture-trip-to-chicago",
-    "architecture-trip-to-helsinki-alvar-aalto",
-    "architecture-trip-to-japan-tradition-contemporary-copy",
-    "architecture-trip-to-japan-2",
-  ]);
-
-  const fetchedSlugs = new Set(fetchedTrips.map((t) => t.slug));
-  for (const staticTrip of TRIPS) {
-    if (SCHEDULED_SLUGS.has(staticTrip.slug) && !fetchedSlugs.has(staticTrip.slug)) {
-      fetchedTrips.push(staticTrip);
-    }
-  }
-
-  if (!params.slugs?.length) {
+  if (params.upcoming) {
+    // Same rule as the backend, on whatever came back (an older backend that
+    // ignores `upcoming`, or the static fallback): only future departures
+    // (after today in Europe/Madrid), soonest first. Catalogue destination
+    // records have no dates, so they are never added here.
+    fetchedTrips = upcomingDepartures(fetchedTrips);
+  } else if (!params.slugs?.length) {
     const have = new Set(fetchedTrips.map((t) => t.slug));
     for (const t of await fetchCatalogDestinationTrips()) {
       if (!have.has(t.slug)) fetchedTrips.push(t);
@@ -1050,10 +1221,11 @@ const MAP_UPCOMING_SLUGS: readonly string[] = [
   "architecture-trip-to-argentinauruguay", // 12517 — Argentina + Uruguay (to 29 Nov 2026)
 ];
 
-// Trips whose last real edition is already over. Forced to "Completed" on the
-// map — greyed-out dot, B&W hover card, "COMPLETED" tag — regardless of the
-// status the backend derives (some still carry a stale future Tour row).
-const MAP_COMPLETED_SLUGS: readonly string[] = [
+// Legacy WordPress editions kept on the map. Their pin colour follows the
+// backend's tripType like every other trip (most are Catalogue trips now; a
+// Past one gets the grey "Past trip" pin) — see lib/tripTypes for the
+// fallback used when a payload has no tripType.
+const MAP_LEGACY_SLUGS: readonly string[] = [
   "architecture-trip-to-dubai-and-abu-dhabi", // 7114 — 14–20 Jan 2024
   "architecture-trip-andalusia", // 7603 — 28 Dec 2024 – 5 Jan 2025
   "trip-of-architecture-and-design-milan", // 7781 — 31 Oct – 3 Nov 2024
@@ -1071,55 +1243,56 @@ const MAP_COMPLETED_SLUGS: readonly string[] = [
 // Catalog trips — offered on request, blue "CATALOG TRIP" pins on the map and a
 // "Catalog" badge on trip cards. Grouped by the backend's `continent` value, in
 // display order.
-export const CATALOG_TRIPS_BY_REGION: ReadonlyArray<{ region: string; slugs: readonly string[] }> = [
-  {
-    region: "Arquitectura Europea",
-    slugs: [
-      "alvar-aalto-architecture", // Finland: Alvar Aalto (on request; destination record, see below)
-      "dutch-architecture",
-      "french-architecture-firminy-le-corbusier-jean-nouvel",
-      "contemporary-architecture-london-olympics",
-      "basel-architecture-ronchamp-le-corbusier",
-      "swedish-danish-architecture",
-      "architecture-of-france", // France and Switzerland: Le Corbusier
-      "switzerland-architecture-peter-zumthor",
-      "german-architecture-mies-van-der-rohe-bauhaus",
-      "glasgow", // Glasgow and Edinburgh: Mackintosh's Modernism
-    ],
-  },
-  {
-    region: "Arquitectura mediterránea-europea",
-    slugs: [
-      "spanish-architecture-catalan-modernism",
-      "cultural-activities",
-      "portuguese-architecture-of-light-alvaro-siza",
-      "italian-architecture",
-      "greek-architecture",
-    ],
-  },
-  {
-    region: "América",
-    slugs: [
-      "new-york-architecture",
-      "brazilian-architecture-niemeyer",
-      "chile-architecture-landscape",
-      "peru-architecture",
-      "mexican-architecture-luis-barragan",
-    ],
-  },
-  {
-    region: "Asia y Oceanía",
-    slugs: [
-      "ancient-indian-architecture-chandigarh-le-corbusier",
-      "modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito",
-      "chinese-architecture",
-    ],
-  },
-  {
-    region: "África y Medio Oriente",
-    slugs: ["dubai-abu-dhabi-architecture-buildings"],
-  },
-];
+export const CATALOG_TRIPS_BY_REGION: ReadonlyArray<{ region: string; slugs: readonly string[] }> =
+  [
+    {
+      region: "European Architecture",
+      slugs: [
+        "alvar-aalto-architecture", // Finland: Alvar Aalto (on request; destination record, see below)
+        "dutch-architecture",
+        "french-architecture-firminy-le-corbusier-jean-nouvel",
+        "contemporary-architecture-london-olympics",
+        "basel-architecture-ronchamp-le-corbusier",
+        "swedish-danish-architecture",
+        "architecture-of-france", // France and Switzerland: Le Corbusier
+        "switzerland-architecture-peter-zumthor",
+        "german-architecture-mies-van-der-rohe-bauhaus",
+        "glasgow", // Glasgow and Edinburgh: Mackintosh's Modernism
+      ],
+    },
+    {
+      region: "Mediterranean-European Architecture",
+      slugs: [
+        "spanish-architecture-catalan-modernism",
+        "cultural-activities",
+        "portuguese-architecture-of-light-alvaro-siza",
+        "italian-architecture",
+        "greek-architecture",
+      ],
+    },
+    {
+      region: "America",
+      slugs: [
+        "new-york-architecture",
+        "brazilian-architecture-niemeyer",
+        "chile-architecture-landscape",
+        "peru-architecture",
+        "mexican-architecture-luis-barragan",
+      ],
+    },
+    {
+      region: "Asia and Oceania",
+      slugs: [
+        "ancient-indian-architecture-chandigarh-le-corbusier",
+        "modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito",
+        "chinese-architecture",
+      ],
+    },
+    {
+      region: "Africa and Middle East",
+      slugs: ["dubai-abu-dhabi-architecture-buildings"],
+    },
+  ];
 
 export const CATALOG_TRIP_SLUGS: ReadonlySet<string> = new Set(
   CATALOG_TRIPS_BY_REGION.flatMap((g) => g.slugs),
@@ -1129,7 +1302,10 @@ export const CATALOG_SLUG_TO_REGION: ReadonlyMap<string, string> = new Map(
   CATALOG_TRIPS_BY_REGION.flatMap((g) => g.slugs.map((slug) => [slug, g.region] as const)),
 );
 
-export function isCatalogTrip(trip: { slug?: string; mapCategoryOverride?: string | null }): boolean {
+export function isCatalogTrip(trip: {
+  slug?: string;
+  mapCategoryOverride?: string | null;
+}): boolean {
   if (trip.mapCategoryOverride === "catalog") return true;
   if (trip.slug && CATALOG_TRIP_SLUGS.has(trip.slug)) return true;
   return false;
@@ -1139,36 +1315,43 @@ export function isCatalogTrip(trip: { slug?: string; mapCategoryOverride?: strin
 // on-request "Finland: Alvar Aalto" listing, distinct from the dated Aalto tour
 // (architecture-trip-to-helsinki-alvar-aalto), which stays an Open trip.
 const CATALOG_DESTINATION_SLUGS: ReadonlySet<string> = new Set(["alvar-aalto-architecture"]);
+// Programme text of those on-request listings: the same Aalto itinerary as the
+// dated trip's static copy (explicit, reviewed 05/12; it used to be found by
+// the keyword rule "aalto" in findStaticTrip).
+const CATALOG_DESTINATION_STATIC: Readonly<Record<string, string>> = {
+  "alvar-aalto-architecture": "architecture-trip-to-helsinki-alvar-aalto",
+};
 
 function catalogDestinationToTrip(d: Destination): Trip {
-  const onRequest = "Fechas a petición";
+  const lang = getSiteLang();
+  const onRequest =
+    lang === "es" ? "Fechas a petición" : lang === "fr" ? "Sur demande" : "Dates on request";
   const lat = d.latitude ?? null;
   const lng = d.longitude ?? null;
-  const destName = d.slug === "alvar-aalto-architecture" ? "Finlandia: Alvar Aalto" : (SPANISH_TRIP_TITLES[d.slug] || d.name);
-  const countryName = d.slug === "alvar-aalto-architecture" ? "Finlandia" : normalizeCountryEs(d.country);
   return {
     slug: d.slug,
-    destination: destName,
-    country: countryName,
-    continent: d.slug === "alvar-aalto-architecture" ? "Arquitectura Europea" : d.continent,
+    destination: d.name,
+    country: d.country,
+    continent: d.continent,
     image: d.image,
     month: onRequest,
     dates: onRequest,
-    price: "Bajo petición",
+    price: "On request",
     status: "Open",
     departures: [],
     lat,
     lng,
     map: lat != null && lng != null ? latLngToMapPercent(lat, lng) : undefined,
     mapCategoryOverride: "catalog",
-    priceUnit: "por persona",
   };
 }
 
 async function fetchCatalogDestinationTrips(): Promise<Trip[]> {
   try {
     const destinations = await fetchDestinationsInternal();
-    return destinations.filter((d) => CATALOG_DESTINATION_SLUGS.has(d.slug)).map(catalogDestinationToTrip);
+    return destinations
+      .filter((d) => CATALOG_DESTINATION_SLUGS.has(d.slug))
+      .map(catalogDestinationToTrip);
   } catch {
     return [];
   }
@@ -1176,7 +1359,7 @@ async function fetchCatalogDestinationTrips(): Promise<Trip[]> {
 
 const MAP_TRIP_SLUGS: readonly string[] = [
   ...MAP_UPCOMING_SLUGS,
-  ...MAP_COMPLETED_SLUGS,
+  ...MAP_LEGACY_SLUGS,
   ...CATALOG_TRIP_SLUGS,
 ];
 
@@ -1203,8 +1386,8 @@ export const DEFAULT_MOT_TRIPS: MotTripListItem[] = [
   {
     id: "mot-southern-france",
     slug: "southern-france",
-    title: "Sur de Francia — De Marsella a Firminy",
-    destination: "Marsella, Firminy y Ronchamp",
+    title: "Southern France — Marseille to Firminy",
+    destination: "Marseille, Firminy & Ronchamp",
     status: "active",
     currency: "EUR",
     starting_price: 1490,
@@ -1219,8 +1402,8 @@ export const DEFAULT_MOT_TRIPS: MotTripListItem[] = [
   {
     id: "mot-lyon-and-basel",
     slug: "lyon-and-basel",
-    title: "Lión y Basilea — Le Corbusier y el Rin",
-    destination: "Lión, La Tourette y Basilea",
+    title: "Lyon & Basel — Le Corbusier and the Rhine",
+    destination: "Lyon, La Tourette & Basel",
     status: "active",
     currency: "EUR",
     starting_price: 1850,
@@ -1234,8 +1417,8 @@ export const DEFAULT_MOT_TRIPS: MotTripListItem[] = [
   {
     id: "mot-barcelona-and-catalonia",
     slug: "barcelona-and-catalonia",
-    title: "Barcelona y Cataluña — Del Modernismo a lo Contemporáneo",
-    destination: "Barcelona, Gerona y Reus",
+    title: "Barcelona & Catalonia — Modernism to Contemporary",
+    destination: "Barcelona, Girona & Reus",
     status: "active",
     currency: "EUR",
     starting_price: 1350,
@@ -1249,8 +1432,8 @@ export const DEFAULT_MOT_TRIPS: MotTripListItem[] = [
   {
     id: "mot-japan-tokyo-kyoto",
     slug: "japan-tokyo-kyoto",
-    title: "Japón — Arquitectura de Tokio, Kioto y Naoshima",
-    destination: "Tokio, Kioto y Naoshima",
+    title: "Japan — Tokyo, Kyoto & Naoshima Architecture",
+    destination: "Tokyo, Kyoto & Naoshima",
     status: "active",
     currency: "EUR",
     starting_price: 2450,
@@ -1267,11 +1450,11 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
   "barcelona-and-catalonia": {
     id: "mot-barcelona-and-catalonia",
     slug: "barcelona-and-catalonia",
-    title: "Barcelona y Cataluña — Del Modernismo a lo Contemporáneo",
-    destination: "Barcelona, Gerona y Reus",
-    country: "España",
+    title: "Barcelona & Catalonia — Modernism to Contemporary",
+    destination: "Barcelona, Girona & Reus",
+    country: "Spain",
     summary:
-      "Sumérgete en la obra maestra de Antoni Gaudí la Sagrada Familia, el modernismo catalán y la arquitectura contemporánea de clase mundial en Barcelona.",
+      "Immerse yourself in Antoni Gaudí's masterpiece Sagrada Família, Catalan Modernism, and world-class contemporary architecture across Barcelona.",
     hero_image:
       "https://images.unsplash.com/photo-1583422409516-2895a77efded?auto=format&fit=crop&w=1200&q=80",
     gallery: [
@@ -1280,25 +1463,25 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
     currency: "EUR",
     min_days: 4,
     starting_price: 1350,
-    season_months: ["Mar", "Abr", "May", "Jun", "Jul", "Sep", "Oct", "Nov"],
-    start_weekdays: ["Mar", "Vie"],
+    season_months: ["Mar", "Apr", "May", "Jun", "Jul", "Sep", "Oct", "Nov"],
+    start_weekdays: ["Tue", "Fri"],
     booking_lead_days: 14,
     min_pax: 2,
     max_pax: 16,
-    activity_level: "Moderado",
+    activity_level: "Moderate",
     city_nights: [
       { city: "Barcelona", nights: 3 },
-      { city: "Gerona", nights: 1 },
+      { city: "Girona", nights: 1 },
     ],
     deposit_per_person: 300,
     pre_night_price_per_person: 160,
-    booking_conditions: ["Cancelación flexible hasta 30 días antes de la salida."],
-    cancellation_terms: ["Reembolso completo excepto depósito hasta 30 días antes de la fecha de inicio."],
+    booking_conditions: ["Flexible cancellation up to 30 days prior to departure."],
+    cancellation_terms: ["Full refund minus deposit up to 30 days before start date."],
     packages: [
       {
         id: "pkg-std",
-        name: "Paquete Estándar",
-        description: "Hotel boutique de 4 estrellas y acceso prioritario a la Sagrada Familia",
+        name: "Standard Package",
+        description: "4-star boutique hotel & Sagrada Família priority access",
         price: 1350,
       },
     ],
@@ -1307,51 +1490,51 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
       {
         id: "day-1",
         day_number: 1,
-        title: "Llegada a Barcelona y Barrio Gótico",
-        body: "Registro en el hotel y paseo guiado de orientación por la arquitectura histórica de Barcelona.",
+        title: "Arrival in Barcelona & Gothic Quarter",
+        body: "Check in and guided orientation walk through Barcelona's historic architecture.",
       },
       {
         id: "day-2",
         day_number: 2,
-        title: "Obras Maestras de Gaudí y Eixample",
-        body: "Recorrido arquitectónico exclusivo por la Sagrada Familia, Casa Batlló y Park Güell.",
+        title: "Gaudí Masterpieces & Eixample",
+        body: "Exclusive architectural tour of Sagrada Família, Casa Batlló & Park Güell.",
       },
       {
         id: "day-3",
         day_number: 3,
-        title: "Pabellón Mies van der Rohe y Montjuïc",
-        body: "Visita privada al Pabellón de Barcelona y al plan director del Anillo Olímpico.",
+        title: "Mies van der Rohe Pavilion & Montjuïc",
+        body: "Private visit to the Barcelona Pavilion and Olympic Ring masterplan.",
       },
       {
         id: "day-4",
         day_number: 4,
-        title: "Casco Antiguo de Gerona y Regreso",
-        body: "Excursión al barrio medieval de Gerona y sus intervenciones contemporáneas.",
+        title: "Girona Old Town & Return Departure",
+        body: "Excursion to Girona's medieval quarter and modern interventions.",
       },
     ],
     highlights: [
       {
         id: "h-1",
         sort_order: 1,
-        title: "Sagrada Familia y Casa Batlló",
-        description: "Monumentos arquitectónicos modernistas icónicos de Antoni Gaudí.",
+        title: "Sagrada Família & Casa Batlló",
+        description: "Antoni Gaudí's iconic modernist architectural landmarks.",
       },
       {
         id: "h-2",
         sort_order: 2,
-        title: "Pabellón de Barcelona de Mies van der Rohe",
-        description: "Un icono fundamental de la arquitectura moderna del siglo XX.",
+        title: "Barcelona Pavilion by Mies van der Rohe",
+        description: "A foundational icon of modern 20th-century architecture.",
       },
     ],
   },
   "japan-tokyo-kyoto": {
     id: "mot-japan-tokyo-kyoto",
     slug: "japan-tokyo-kyoto",
-    title: "Japón — Arquitectura de Tokio, Kioto y Naoshima",
-    destination: "Tokio, Kioto y Naoshima",
-    country: "Japón",
+    title: "Japan — Tokyo, Kyoto & Naoshima Architecture",
+    destination: "Tokyo, Kyoto & Naoshima",
+    country: "Japan",
     summary:
-      "Experimenta el contraste arquitectónico japonés: rascacielos vanguardistas en Tokio, santuarios de madera tradicionales en Kioto y la isla del arte de Naoshima por Tadao Ando.",
+      "Experience Japan's architectural contrast: Tokyo's avant-garde skyscrapers, Kyoto's traditional wooden sanctuaries, and Tadao Ando's Naoshima art island.",
     hero_image:
       "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=1200&q=80",
     gallery: [
@@ -1360,26 +1543,26 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
     currency: "EUR",
     min_days: 7,
     starting_price: 2450,
-    season_months: ["Mar", "Abr", "May", "Sep", "Oct", "Nov"],
-    start_weekdays: ["Lun", "Jue"],
+    season_months: ["Mar", "Apr", "May", "Sep", "Oct", "Nov"],
+    start_weekdays: ["Mon", "Thu"],
     booking_lead_days: 21,
     min_pax: 2,
     max_pax: 16,
-    activity_level: "Moderado",
+    activity_level: "Moderate",
     city_nights: [
-      { city: "Tokio", nights: 3 },
-      { city: "Kioto", nights: 2 },
+      { city: "Tokyo", nights: 3 },
+      { city: "Kyoto", nights: 2 },
       { city: "Naoshima", nights: 2 },
     ],
     deposit_per_person: 500,
     pre_night_price_per_person: 220,
-    booking_conditions: ["Cancelación flexible hasta 30 días antes de la salida."],
-    cancellation_terms: ["Reembolso completo excepto depósito hasta 30 días antes de la fecha de inicio."],
+    booking_conditions: ["Flexible cancellation up to 30 days prior to departure."],
+    cancellation_terms: ["Full refund minus deposit up to 30 days before start date."],
     packages: [
       {
         id: "pkg-std",
-        name: "Paquete Estándar",
-        description: "Hoteles de 4 estrellas, pase de tren bala y billetes de ferry a la isla del arte",
+        name: "Standard Package",
+        description: "4-star hotels, bullet train pass & art island ferry entries",
         price: 2450,
       },
     ],
@@ -1388,58 +1571,58 @@ export const DEFAULT_MOT_TRIP_DETAILS: Record<string, MotTrip> = {
       {
         id: "day-1",
         day_number: 1,
-        title: "Llegada a Tokio y Tour Ginza/Omotesando",
-        body: "Registro y recorrido guiado por edificios emblemáticos de SANAA, Herzog & de Meuron y Toyo Ito.",
+        title: "Arrival in Tokyo & Ginza/Omotesando Tour",
+        body: "Check in and guided tour of SANAA, Herzog & de Meuron, and Toyo Ito flagship buildings.",
       },
       {
         id: "day-2",
         day_number: 2,
-        title: "Yoyogi y Tokio Moderno",
-        body: "Gimnasios olímpicos de Kenzo Tange y Museo Nacional de Arte Occidental por Le Corbusier.",
+        title: "Yoyogi & Modernist Tokyo",
+        body: "Kenzo Tange's Olympic Gymnasiums and Ueno National Museum of Western Art by Le Corbusier.",
       },
       {
         id: "day-3",
         day_number: 3,
-        title: "Shinkansen a Kioto y Arquitectura de Templos",
-        body: "Tren de alta velocidad a Kioto; visita a la Villa Imperial Katsura y Kinkaku-ji.",
+        title: "Shinkansen to Kyoto & Temple Architecture",
+        body: "High-speed train to Kyoto; visit Katsura Imperial Villa and Kinkaku-ji.",
       },
       {
         id: "day-4",
         day_number: 4,
-        title: "Kioto Contemporáneo y Tradición de Carpintería",
-        body: "Explora la Estación de Kioto por Hiroshi Hara y la carpintería tradicional machiya.",
+        title: "Kyoto Contemporary & Joiner Tradition",
+        body: "Explore Kyoto Station by Hiroshi Hara and traditional machiya carpentry.",
       },
       {
         id: "day-5",
         day_number: 5,
-        title: "Isla del Arte de Naoshima y Museo Chichu",
-        body: "Ferry a Naoshima; día completo explorando el museo subterráneo de Tadao Ando y Benesse House.",
+        title: "Naoshima Art Island & Chichu Art Museum",
+        body: "Ferry to Naoshima; full day exploring Tadao Ando's underground museum and Benesse House.",
       },
       {
         id: "day-6",
         day_number: 6,
-        title: "Museo de Arte de Teshima y Museo Lee Ufan",
-        body: "Excursión a la estructura de gota de agua de hormigón del Museo de Arte de Teshima por Ryue Nishizawa.",
+        title: "Teshima Art Museum & Lee Ufan Museum",
+        body: "Excursion to Ryue Nishizawa's Teshima Art Museum concrete water drop structure.",
       },
       {
         id: "day-7",
         day_number: 7,
-        title: "Traslado de Regreso y Salida",
-        body: "Traslado al aeropuerto de Osaka/Tokio para el vuelo internacional de regreso.",
+        title: "Return Transfer & Departure",
+        body: "Transfer to Osaka/Tokyo airport for international departure flight.",
       },
     ],
     highlights: [
       {
         id: "h-1",
         sort_order: 1,
-        title: "Islas del Arte de Naoshima y Teshima",
-        description: "La arquitectura de museos subterráneos de Tadao Ando y Ryue Nishizawa.",
+        title: "Naoshima & Teshima Art Islands",
+        description: "Tadao Ando and Ryue Nishizawa's subterranean museum architecture.",
       },
       {
         id: "h-2",
         sort_order: 2,
-        title: "Avenida Arquitectónica de Omotesando",
-        description: "Obras maestras arquitectónicas emblemáticas de ganadores del Premio Pritzker en Tokio.",
+        title: "Omotesando Architecture Avenue",
+        description: "Flagship architectural masterpieces by Pritzker Prize winners in Tokyo.",
       },
     ],
   },
@@ -1629,52 +1812,51 @@ export function motTripToMapTrip(mot: MotTripListItem): Trip {
     .toLowerCase()
     .replace(/^(mot-|make-your-own-trip-|make-your-own-trip\/)/, "");
   const forced = MOT_MAP_COORDS[normalizeMotSlug(cleanSlug)] ?? MOT_MAP_COORDS[cleanSlug];
-  const coords =
-    forced ??
-    resolveTripCoords({
-      slug: mot.slug,
-      title: mot.title,
-      city: mot.destination || "",
-      country: "",
-      heroImage: mot.hero_image || "",
-      gallery: mot.gallery || [],
-      meta: [],
-      relatedSlugs: [],
-      departures: [],
-    });
+  const resolved = resolveTripCoords({
+    slug: mot.slug,
+    title: mot.title,
+    city: mot.destination || "",
+    country: "",
+    heroImage: mot.hero_image || "",
+    gallery: mot.gallery || [],
+    meta: [],
+    relatedSlugs: [],
+    departures: [],
+  });
+
+  const lat = forced?.lat ?? resolved.lat ?? 48.8566;
+  const lng = forced?.lng ?? resolved.lng ?? 2.3522;
+  const country = forced?.country ?? resolved.country ?? (mot.destination || "Worldwide");
+  const continent = forced?.continent ?? resolved.continent ?? "Europe";
 
   return {
     slug:
       mot.slug.startsWith("make-your-own-trip") || mot.slug.startsWith("mot")
         ? mot.slug
         : `mot-${mot.slug}`,
-    destination: mot.title || destination,
-    country: coords.country || mot.destination || "Worldwide",
-    continent: coords.continent,
+    destination: cleanTripTitle(mot.title) || destination,
+    country,
+    continent,
     image: getMotFallbackImage(mot),
     month: "Flexible Dates",
     dates: "Choose your dates",
     price: mot.starting_price
       ? `From ${mot.currency === "USD" ? "$" : "€"}${Math.round(mot.starting_price)}`
-      : "Bajo petición",
+      : "On request",
     status: "Open",
     bookingCtaLabel: "Customize & Book",
     duration: `${mot.min_days || 3}+ days`,
-    lat: coords.lat,
-    lng: coords.lng,
-    map:
-      coords.lat != null && coords.lng != null
-        ? latLngToMapPercent(coords.lat, coords.lng)
-        : undefined,
+    lat,
+    lng,
+    map: latLngToMapPercent(lat, lng),
     departures: [],
     // Blue "catalog" pin on the world map (routing still goes to the MYO page).
     mapCategoryOverride: "customize",
   };
 }
 
-async function fetchMapTripsInternal(): Promise<Trip[]> {
+export async function fetchMapTripsInternal(): Promise<Trip[]> {
   const allow = new Set(MAP_TRIP_SLUGS);
-  const completed = new Set(MAP_COMPLETED_SLUGS);
   let standardTrips: Trip[] = [];
   try {
     const lang = getSiteLang();
@@ -1701,13 +1883,19 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
       .filter((item) => allow.has(item.slug))
       .map((item) => {
         const trip = toTrip(item, textFor(item));
+        // Backend tripType (catalogue / open / past) already decided the status.
+        if (item.tripType) return trip;
         // Catalog trips keep toTrip's status (never "Completed"); the blue pin comes from mapCategoryOverride.
         if (CATALOG_TRIP_SLUGS.has(item.slug)) return trip;
         return {
           ...trip,
-          status: completed.has(item.slug)
+          status: LEGACY_PAST_SLUGS.has(item.slug)
             ? ("Past" as const)
-            : normalizeTripStatus(item.status, item.returnDate ?? item.departureDate, item.departures),
+            : normalizeTripStatus(
+                item.status,
+                item.returnDate ?? item.departureDate,
+                item.departures,
+              ),
         };
       });
 
@@ -1718,6 +1906,7 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
     const extraOpenTrips = res.data
       .filter((item) => {
         if (allow.has(item.slug)) return false;
+        if (item.tripType && item.tripType !== "open") return false;
         const hasDestination = !!(item.city || item.country || item.title);
         const hasPrice = !!item.price && !/on request|a petici[oó]n|sur demande/i.test(item.price);
         const hasDate =
@@ -1727,33 +1916,38 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
           (item.lat != null && item.lng != null) || (resolved.lat != null && resolved.lng != null);
         return hasDestination && hasPrice && hasDate && hasCoords;
       })
-      .map((item) => ({ ...toTrip(item, textFor(item)), status: "Open" as const }));
+      // Keeps toTrip's status: a Full open trip stays Open, with its Full marker.
+      .map((item) => toTrip(item, textFor(item)));
+
+    // Every Past trip of the API gets its grey pin when it has a location, not
+    // only the hand-picked slugs above — the map legend's "Past trips" count
+    // must match the homepage "Show past trips" shelf (client T11/T16).
+    const extraPastTrips = res.data
+      .filter((item) => !allow.has(item.slug) && item.tripType === "past")
+      .map((item) => toTrip(item, textFor(item)))
+      .filter((trip) => trip.lat != null && trip.lng != null);
 
     const catalogDestinationTrips = await fetchCatalogDestinationTrips();
-    standardTrips = [...standardTrips, ...extraOpenTrips, ...catalogDestinationTrips];
+    standardTrips = [
+      ...standardTrips,
+      ...extraOpenTrips,
+      ...extraPastTrips,
+      ...catalogDestinationTrips,
+    ];
   } catch {
-    standardTrips = TRIPS.filter((t) => allow.has(t.slug)).map((t) => ({
-      ...t,
-      status: completed.has(t.slug) ? ("Past" as const) : t.status,
-    }));
+    standardTrips = staticFallbackTrips(TRIPS.filter((t) => allow.has(t.slug)));
   }
 
-  // Fetch Make Your Own Trips (Customize & Book) to include on the world map
-  let motTrips: MotTripListItem[] = [];
+  // Make Your Own Trips ("Customize & Book" pins): exactly the trips published
+  // in Admin -> Make Your Own Trip (client 05/12 #8). fetchMotTripsInternal
+  // already falls back to DEFAULT_MOT_TRIPS when the API call fails; an empty
+  // successful list means no pins (the defaults used to be appended: 6 pins
+  // for 4 published trips).
+  let motList: MotTripListItem[] = [];
   try {
-    motTrips = await fetchMotTripsInternal();
+    motList = [...(await fetchMotTripsInternal())];
   } catch {
-    motTrips = [];
-  }
-
-  // Ensure both canonical Make Your Own Trips (Southern France & Lyon/Basel) are present
-  const motList = [...(motTrips || [])];
-  const existingSlugs = new Set(motList.map((m) => m.slug.toLowerCase()));
-
-  for (const defMot of DEFAULT_MOT_TRIPS) {
-    if (!existingSlugs.has(defMot.slug.toLowerCase())) {
-      motList.push(defMot);
-    }
+    motList = [];
   }
 
   // Deduplicate: remove any MOT trip that duplicates a standard tour already on the map
@@ -1769,11 +1963,30 @@ async function fetchMapTripsInternal(): Promise<Trip[]> {
   return [...standardTrips, ...motMapTrips];
 }
 
+/**
+ * A draft / unpublished trip through the admin's signed preview link
+ * (?preview=<token>, platform tests 25/11 #1.5). No static fallback: an
+ * invalid or expired token simply finds nothing.
+ */
+export async function fetchTripPreviewInternal(slug: string, preview: string): Promise<Trip | undefined> {
+  if (!slug || !preview) return undefined;
+  try {
+    const lang = getSiteLang();
+    const langParam = lang !== "en" ? `&lang=${lang}` : "";
+    const item = await apiFetch<PublicTourDetail>(
+      `/tours/${encodeURIComponent(slug)}?site=trip${langParam}&preview=${encodeURIComponent(preview)}`,
+    );
+    return item && item.slug ? toTripDetail(item) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function fetchTripInternal(slug: string): Promise<Trip | undefined> {
   if (!slug) return undefined;
   if (CATALOG_DESTINATION_SLUGS.has(slug)) {
     const base = (await fetchCatalogDestinationTrips()).find((t) => t.slug === slug);
-    if (base) return { ...findStaticTrip(slug), ...base };
+    if (base) return { ...findStaticTrip(CATALOG_DESTINATION_STATIC[slug] ?? slug), ...base };
   }
   try {
     const lang = getSiteLang();
@@ -2016,6 +2229,9 @@ export interface MotFlightResult {
   cabin_class?: string;
   baggage_included?: string;
   is_fare_families?: boolean;
+  available_seats?: number | null;
+  booked_seats?: number | null;
+  is_sold_out?: boolean;
   ticket_issue_date_limit?: string | null;
   price_per_passenger?: number;
   total_price?: number;
@@ -2062,7 +2278,9 @@ async function motFetch<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await res.json().catch(() => ({}));
     // Pydantic validator messages arrive as "Value error, <reason>" — show just the reason.
     const detail = Array.isArray(body?.detail)
-      ? body.detail.map((d: { msg?: string }) => (d?.msg ?? "").replace(/^Value error, /, "")).join("; ")
+      ? body.detail
+          .map((d: { msg?: string }) => (d?.msg ?? "").replace(/^Value error, /, ""))
+          .join("; ")
       : body?.detail;
     throw new Error(detail || body?.error || `Request failed with status ${res.status}`);
   }
@@ -2257,7 +2475,8 @@ async function fetchMotTripsInternal(): Promise<MotTripListItem[]> {
         undefined,
         WE_TRAVEL_API_ROOT_URL,
       );
-      if (Array.isArray(list) && list.length > 0) {
+      // Exactly what is published (client 05/12 #8), an empty list included.
+      if (Array.isArray(list)) {
         return list.map((t) => ({
           ...t,
           hero_image: t.hero_image ? fixImageUrl(t.hero_image) : t.hero_image,
@@ -2267,6 +2486,7 @@ async function fetchMotTripsInternal(): Promise<MotTripListItem[]> {
     } catch (error) {
       console.warn("[fetchMotTripsInternal] falling back to defaults:", error);
     }
+    // Only when the API call failed (or answered something that is not a list).
     return DEFAULT_MOT_TRIPS;
   });
 }
@@ -2392,6 +2612,14 @@ export interface MotCheckoutPayload {
     nationality?: string;
     date_of_birth?: string;
     address?: string;
+    // Form fields 01/12 — structured address (mot_booking_passengers columns).
+    address_street?: string;
+    address_number?: string;
+    address_floor?: string;
+    postal_code?: string;
+    city?: string;
+    province?: string;
+    country?: string;
   }>;
   flight_notes?: string;
   flight_mode?: "own" | "recommended" | "arrange";
@@ -2400,6 +2628,8 @@ export interface MotCheckoutPayload {
   bank_return_url?: string;
   newsletter_subscribed?: boolean;
   privacy_consent?: boolean;
+  /** The checkout's consent box covers the booking conditions too. */
+  terms_accepted?: boolean;
   discount_code?: string;
   promotion_password?: string;
   language?: string;
@@ -2428,7 +2658,10 @@ export async function searchMotHotels(payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
-  return (r.hotels || []).map((h) => ({ ...h, image_url: h.image_url ? fixImageUrl(h.image_url) : h.image_url }));
+  return (r.hotels || []).map((h) => ({
+    ...h,
+    image_url: h.image_url ? fixImageUrl(h.image_url) : h.image_url,
+  }));
 }
 
 export async function searchMotFlights(payload: {
@@ -2481,9 +2714,7 @@ export async function confirmMotPayment(
   });
 }
 
-export async function confirmMotPaypalPayment(
-  orderId: string,
-): Promise<MotCheckoutResponse> {
+export async function confirmMotPaypalPayment(orderId: string): Promise<MotCheckoutResponse> {
   // No booking_id needed — the backend finds the booking from order_id alone,
   // so this only depends on data.orderID from PayPalButtons' onApprove
   // callback, not on anything remembered client-side across the popup's
@@ -2506,21 +2737,61 @@ export async function fetchMotBankPaymentStatus(bookingId: string): Promise<MotC
 export async function retryMotBankPayment(
   bookingId: string,
   returnUrl: string,
-): Promise<{ bank_transaction_id: string; bank_redirect_url: string; bank_return_reachable: boolean }> {
-  return motFetch<{ bank_transaction_id: string; bank_redirect_url: string; bank_return_reachable: boolean }>(
-    `/checkout/${encodeURIComponent(bookingId)}/bank-retry`,
-    { method: "POST", body: JSON.stringify({ bank_return_url: returnUrl }) },
-  );
+): Promise<{
+  bank_transaction_id: string;
+  bank_redirect_url: string;
+  bank_return_reachable: boolean;
+}> {
+  return motFetch<{
+    bank_transaction_id: string;
+    bank_redirect_url: string;
+    bank_return_reachable: boolean;
+  }>(`/checkout/${encodeURIComponent(bookingId)}/bank-retry`, {
+    method: "POST",
+    body: JSON.stringify({ bank_return_url: returnUrl }),
+  });
+}
+
+export async function retryMotPaypalOrder(bookingId: string): Promise<{ paypal_order_id: string }> {
+  // Issues a new PayPal order against the booking already created by the first
+  // createMotBooking call, instead of creating a second full booking — used
+  // when PayPal's SDK restarts the button after a declined funding source.
+  return motFetch<{ paypal_order_id: string }>(`/checkout/${bookingId}/retry-payment`, {
+    method: "POST",
+  });
 }
 
 async function fetchDestinationsInternal(): Promise<Destination[]> {
   const key = `destinations_${getSiteLang()}`;
   return fetchWithMemoryCache(key, async () => {
-    const res = await apiFetch<DestinationListResponse>(`/destinations?lang=${getSiteLang()}`);
-    return res.data.map((d) => ({
-      ...d,
-      image: fixImageUrl(d.image),
-    }));
+    // Destinations only group the trips by region: if the call fails the
+    // trips pages still render (grouped by continent) instead of a 500.
+    const res = await apiFetch<DestinationListResponse>(
+      `/destinations?lang=${getSiteLang()}&limit=500`,
+    ).catch((err) => {
+      console.warn("[fetchDestinations] falling back to no destinations:", err);
+      return { data: [], meta: { total: 0, page: null, limit: null } } as DestinationListResponse;
+    });
+    // The raw `description` column carries imported WordPress markup (incl.
+    // base64 FareHarbor embeds) that no page renders; dropping it keeps it out
+    // of every listing page's serialised loader data (~300 KB per page).
+    // Client feedback 23/11 §8.2: Tours and Trips destinations are separate
+    // records — this site only lists Trips destinations ("both" kept for
+    // legacy rows until they are split by fix_destination_hierarchy.py) — and
+    // "featured" is managed per website: only the Featured switch of a Trips
+    // record counts here. Featured destinations come first.
+    return res.data
+      .filter((d) => {
+        const type = d.destination_type;
+        return !type || type === "trips" || type === "both";
+      })
+      .map(({ is_featured, destination_type: _type, ...d }) => ({
+        ...d,
+        image: fixImageUrl(d.image),
+        description: "",
+        isFeatured: Boolean(is_featured),
+      }))
+      .sort((a, b) => Number(b.isFeatured) - Number(a.isFeatured));
   });
 }
 
@@ -2535,10 +2806,63 @@ export type SiteReview = {
   month?: string | null;
   year?: number | null;
   content: string;
-  // Present only for Google-sourced reviews — manually entered ones never set these.
   authorName?: string | null;
   rating?: number | null;
+  /** Country / city of the traveller (Admin → Content → Reviews). */
+  location?: string | null;
+  tripSlug?: string | null;
+  photoUrl?: string | null;
+  source?: "manual" | "google" | string | null;
 };
+
+/** Duplicated trips were saved as "… (COPY)" in the Admin; never show that
+ *  suffix to visitors (client 27/10 #2.4). */
+export function cleanTripTitle(title?: string | null): string {
+  return (title || "")
+    .replace(/\s*[([]\s*(copy|copia|copie)\s*(\d+)?\s*[)\]]\s*$/i, "")
+    .replace(/\s+-\s*(copy|copia|copie)\s*$/i, "")
+    .trim();
+}
+
+/** Reviews were often typed with their own quotation marks; the page adds one
+ *  big opening quote, so strip them (client 27/10 #6.2 "doubled quotes"). */
+export function stripReviewQuotes(text: string): string {
+  return (text || "")
+    .trim()
+    .replace(/^["“”«»„‘'\s]+/, "")
+    .replace(/["“”«»„\s]+$/, "")
+    .trim();
+}
+
+export type ReviewsSummary = {
+  rating: number | null;
+  total: number | null;
+  url: string;
+  source: string;
+};
+
+/** Google rating + total for the Reviews box (client 27/10 #6.3): live from
+ *  Google when the server is connected, else the Admin figures. */
+async function fetchReviewsSummaryInternal(): Promise<ReviewsSummary | null> {
+  try {
+    const r = await apiFetch<{
+      rating?: number | string | null;
+      total?: number | string | null;
+      url?: string | null;
+      source?: string | null;
+    }>("/site-reviews/summary", undefined, WE_TRAVEL_API_ROOT_URL);
+    const rating = Number(String(r.rating ?? "").replace(",", "."));
+    const total = Number(String(r.total ?? "").replace(/[^\d]/g, ""));
+    return {
+      rating: Number.isFinite(rating) && rating > 0 ? rating : null,
+      total: Number.isFinite(total) && total > 0 ? total : null,
+      url: r.url || "https://www.google.com/maps/search/?api=1&query=Artchitectours",
+      source: r.source || "none",
+    };
+  } catch {
+    return null;
+  }
+}
 
 async function fetchReviewsInternal(): Promise<SiteReview[]> {
   try {
@@ -2551,16 +2875,29 @@ async function fetchReviewsInternal(): Promise<SiteReview[]> {
         content: string;
         author_name?: string | null;
         rating?: number | null;
+        location?: string | null;
+        trip_slug?: string | null;
+        photo_url?: string | null;
+        source?: string | null;
       }[]
-    >("/site-reviews", undefined, WE_TRAVEL_API_ROOT_URL);
+    >(
+      // Testimonials stay in the traveller's own words (not machine-translated).
+      "/site-reviews",
+      undefined,
+      WE_TRAVEL_API_ROOT_URL,
+    );
     return res.map((r) => ({
       id: r.id,
       tripTitle: r.trip_title,
       month: r.month,
       year: r.year,
-      content: r.content,
+      content: stripReviewQuotes(r.content),
       authorName: r.author_name,
       rating: r.rating,
+      location: r.location,
+      tripSlug: r.trip_slug,
+      photoUrl: r.photo_url ? fixImageUrl(r.photo_url) : null,
+      source: r.source ?? (r.id.startsWith("google-") ? "google" : "manual"),
     }));
   } catch {
     return [];
@@ -2594,6 +2931,8 @@ export type CmsSectionItem = {
   body?: string | null;
   imageUrl?: string | null;
   linkUrl?: string | null;
+  /** Admin order (the main menu is sorted by it, client 05/12 #9). */
+  sortOrder?: number | null;
 };
 
 export type CmsSection = {
@@ -2628,8 +2967,14 @@ export function parseHeroMedia(section: CmsSection | undefined): HeroMedia {
   };
   if (!section?.mediaJson) return fallback;
   try {
-    const raw = JSON.parse(section.mediaJson) as { mode?: string; items?: unknown; links?: unknown };
-    const mode = ["image", "images", "video", "videos"].includes(raw.mode as any) ? (raw.mode as any) : "image";
+    const raw = JSON.parse(section.mediaJson) as {
+      mode?: string;
+      items?: unknown;
+      links?: unknown;
+    };
+    const mode = ["image", "images", "video", "videos"].includes(raw.mode as any)
+      ? (raw.mode as any)
+      : "image";
     const urls = Array.isArray(raw.items)
       ? raw.items
           .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
@@ -2639,7 +2984,7 @@ export function parseHeroMedia(section: CmsSection | undefined): HeroMedia {
       ? raw.links.map((l) => (typeof l === "string" ? l.trim() : ""))
       : [];
     if (urls.length === 0) return fallback;
-    const max = (mode === "videos" || mode === "images") ? 3 : 1;
+    const max = mode === "videos" || mode === "images" ? 3 : 1;
     return { mode, items: urls.slice(0, max), links: links.slice(0, max) };
   } catch {
     return fallback;
@@ -2672,6 +3017,7 @@ async function fetchCmsPageInternal(slug: string, lang?: string): Promise<CmsPag
           body?: string | null;
           image_url?: string | null;
           link_url?: string | null;
+          sort_order?: number | null;
         }[];
       }[];
     }>(`/cms/pages/${slug}${query}`, undefined, WE_TRAVEL_API_ROOT_URL);
@@ -2692,12 +3038,34 @@ async function fetchCmsPageInternal(slug: string, lang?: string): Promise<CmsPag
           body: item.body,
           imageUrl: fixImageUrl(item.image_url),
           linkUrl: item.link_url,
+          sortOrder: typeof item.sort_order === "number" ? item.sort_order : null,
         })),
       })),
     };
   } catch {
     // Page not seeded yet, or the CMS is unreachable — caller falls back to hardcoded copy.
     return undefined;
+  }
+}
+
+// ── Admin → SEO per page (client feedback 05/12 #16, contract C5) ──────────
+// CMS page `seo`, one section per path. Fetched server-side by the root route
+// loader and kept 5 minutes per language; a missing page (404 until the admin
+// saves the first override) or an unreachable API just means "no overrides".
+const SEO_OVERRIDES_TTL = 5 * 60_000;
+const seoOverridesCache = new Map<string, { data: SeoOverrideMap; expires: number }>();
+
+async function fetchSeoOverridesInternal(lang: string): Promise<SeoOverrideMap> {
+  const key = (lang || "ENG").toUpperCase();
+  const cached = seoOverridesCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.data;
+  try {
+    const page = await fetchCmsPageInternal("seo", key);
+    const data = parseSeoOverrides(page, (url) => fixImageUrl(url));
+    seoOverridesCache.set(key, { data, expires: Date.now() + SEO_OVERRIDES_TTL });
+    return data;
+  } catch {
+    return cached?.data ?? {};
   }
 }
 
@@ -2732,6 +3100,33 @@ export type BankTransferSettings = {
 export async function fetchBankTransferSettings(): Promise<BankTransferSettings | undefined> {
   try {
     return await apiFetch<BankTransferSettings>("/settings/bank-transfer");
+  } catch {
+    return undefined;
+  }
+}
+
+// cf261126 payments — Admin → Payments → Payment methods (GET /public/settings/payment-methods).
+// A gateway flag is true only when it is switched on AND configured on the server.
+// Bank details are whatever the team entered; when bank_details_configured is false
+// the checkout says the team will email them — an IBAN is never invented.
+export type PublicPaymentMethods = {
+  paypal_enabled: boolean;
+  stripe_enabled: boolean;
+  openbanking_enabled: boolean;
+  bank_transfer_enabled: boolean;
+  bank_details_configured: boolean;
+  bank_account_holder: string | null;
+  bank_iban: string | null;
+  bank_swift: string | null;
+  bank_name: string | null;
+  bank_transfer_instructions: string | null;
+};
+
+// undefined when unreachable: callers then keep every method visible (the
+// checkout endpoint still refuses a method that is switched off).
+export async function fetchPaymentMethods(): Promise<PublicPaymentMethods | undefined> {
+  try {
+    return await apiFetch<PublicPaymentMethods>("/settings/payment-methods");
   } catch {
     return undefined;
   }
@@ -2805,11 +3200,37 @@ export type PublicParticipant = {
   lastName: string;
   email?: string;
   passportNumber?: string;
+  /** One-line address — older clients only; new forms send the parts below. */
   address?: string;
   phone?: string;
   dob?: string;
   notes?: string;
   vatNumber?: string;
+  // Form fields 01/12 — each saved in its own booking_participants column.
+  nationality?: string;
+  addressStreet?: string;
+  addressNumber?: string;
+  addressFloor?: string;
+  postalCode?: string;
+  city?: string;
+  province?: string;
+  country?: string;
+  preferredLanguage?: string;
+  dietary?: string;
+};
+
+/** Invoice details of a booking (we_travel.bookings.billing_* columns). When
+ * no billing address is sent the lead traveller's address is used. */
+export type BillingDetails = {
+  billingName?: string;
+  billingVatNumber?: string;
+  billingStreet?: string;
+  billingNumber?: string;
+  billingFloor?: string;
+  billingPostalCode?: string;
+  billingCity?: string;
+  billingProvince?: string;
+  billingCountry?: string;
 };
 
 export type PublicAddon = {
@@ -2818,11 +3239,19 @@ export type PublicAddon = {
   price?: number;
 };
 
-export type BookingPayload = {
+export type BookingPayload = BillingDetails & {
   tripSlug: string;
   name: string;
   email: string;
   phone: string;
+  // Form fields 01/12: contact person + consents ticked on the form.
+  firstName?: string;
+  lastName?: string;
+  country?: string;
+  comments?: string;
+  termsAccepted?: boolean;
+  privacyConsent?: boolean;
+  subscribeNewsletter?: boolean;
   travelers: number;
   paymentMethod: "paypal" | "bank";
   paymentToken?: string;
@@ -2886,6 +3315,17 @@ export type InquiryPayload = {
   subscribeNewsletter?: boolean;
   // reCAPTCHA v2 token from forms that show the widget; verified by trip-service.
   recaptchaToken?: string;
+  // Client feedback 26/11: saved on the contact (trip-service InquiryCreateSchema).
+  country?: string;
+  city?: string;
+  interests?: string;
+  // Admin-added CMS form fields as {fieldKey: value}; saved on the inquiry and
+  // on the contact through the contact field dictionary.
+  fields?: Record<string, string | string[]>;
+  // Form fields 01/12 — own trip.inquiries columns.
+  privacyConsent?: boolean;
+  profession?: string;
+  company?: string;
 };
 
 async function syncBrevoSubscriber(email: string, firstName?: string, lastName?: string) {
@@ -2935,6 +3375,9 @@ export type NewsletterPayload = {
   message?: string;
   subscribeNewsletter: boolean;
   language: string;
+  // Admin-added CMS form fields as {fieldKey: value} (see InquiryPayload.fields).
+  fields?: Record<string, string | string[]>;
+  privacyConsent?: boolean;
 };
 
 async function subscribeNewsletterInternal(payload: NewsletterPayload) {
@@ -2945,7 +3388,17 @@ async function subscribeNewsletterInternal(payload: NewsletterPayload) {
     try {
       result = await apiFetch<{ status: string }>(
         "/newsletter",
-        { method: "POST", body: JSON.stringify({ email: payload.email }) },
+        {
+          method: "POST",
+          // Form fields 01/12: who subscribed, in which language, from which form.
+          body: JSON.stringify({
+            email: payload.email,
+            firstName: payload.firstName || undefined,
+            lastName: payload.lastName || undefined,
+            language: payload.language || undefined,
+            source: "Trips Portal Newsletter",
+          }),
+        },
         TRIP_SERVICE_API_BASE_URL,
       );
     } catch (err) {
@@ -2970,6 +3423,8 @@ async function subscribeNewsletterInternal(payload: NewsletterPayload) {
           message: payload.message || "Newsletter subscription request.",
           language: payload.language,
           subscribeNewsletter: payload.subscribeNewsletter,
+          fields: payload.fields,
+          privacyConsent: payload.privacyConsent,
         }),
       },
       TRIP_SERVICE_API_BASE_URL,
@@ -3002,6 +3457,12 @@ const getTripServer = createServerFn({ method: "GET" })
     return fetchTripInternal(data);
   });
 
+const getTripPreviewServer = createServerFn({ method: "GET" })
+  .validator((payload: { slug: string; preview: string }) => payload)
+  .handler(async ({ data }) => {
+    return fetchTripPreviewInternal(data.slug, data.preview);
+  });
+
 const getMotTripsServer = createServerFn({ method: "GET" }).handler(async () => {
   return fetchMotTripsInternal();
 });
@@ -3028,6 +3489,10 @@ const getReviewsServer = createServerFn({ method: "GET" }).handler(async () => {
   return fetchReviewsInternal();
 });
 
+const getReviewsSummaryServer = createServerFn({ method: "GET" }).handler(async () => {
+  return fetchReviewsSummaryInternal();
+});
+
 const getCmsPageServer = createServerFn({ method: "GET" })
   .validator((params: { slug: string; lang?: string }) => params)
   .handler(async ({ data, context }) => {
@@ -3037,9 +3502,15 @@ const getCmsPageServer = createServerFn({ method: "GET" })
         { headers?: Headers } | undefined;
       const cookie = req?.headers?.get?.("cookie") || "";
       const match = cookie.match(/trips_lang=([^;]+)/);
-      lang = match ? match[1] : "ESP";
+      lang = match ? match[1] : "ENG";
     }
     return fetchCmsPageInternal(data.slug, lang);
+  });
+
+const getSeoOverridesServer = createServerFn({ method: "GET" })
+  .validator((lang: string) => lang)
+  .handler(async ({ data }) => {
+    return fetchSeoOverridesInternal(data);
   });
 
 const getCmsFormServer = createServerFn({ method: "GET" })
@@ -3051,7 +3522,7 @@ const getCmsFormServer = createServerFn({ method: "GET" })
         { headers?: Headers } | undefined;
       const cookie = req?.headers?.get?.("cookie") || "";
       const match = cookie.match(/trips_lang=([^;]+)/);
-      lang = match ? match[1] : "ESP";
+      lang = match ? match[1] : "ENG";
     }
     return fetchCmsFormInternal(data.formKey, lang);
   });
@@ -3088,6 +3559,10 @@ export async function fetchTrip(slug: string): Promise<Trip | undefined> {
   return getTripServer({ data: slug });
 }
 
+export async function fetchTripPreview(slug: string, preview: string): Promise<Trip | undefined> {
+  return getTripPreviewServer({ data: { slug, preview } });
+}
+
 // Curated WordPress trips for the homepage world map (see MAP_TRIP_SLUGS).
 export async function fetchMapTrips(): Promise<Trip[]> {
   return getMapTripsServer();
@@ -3113,6 +3588,10 @@ export async function fetchReviews(): Promise<SiteReview[]> {
   return getReviewsServer();
 }
 
+export async function fetchReviewsSummary(): Promise<ReviewsSummary | null> {
+  return getReviewsSummaryServer();
+}
+
 export function getLanguageFromCookie(): string {
   if (typeof document !== "undefined") {
     const match = document.cookie.match(/trips_lang=([^;]+)/);
@@ -3124,6 +3603,11 @@ export function getLanguageFromCookie(): string {
 export async function fetchCmsPage(slug: string, lang?: string): Promise<CmsPage | undefined> {
   const resolvedLang = lang || getSiteLang();
   return getCmsPageServer({ data: { slug, lang: resolvedLang } });
+}
+
+/** Admin → SEO overrides of this site's language (path → override). */
+export async function fetchSeoOverrides(lang: string = cmsLang()): Promise<SeoOverrideMap> {
+  return getSeoOverridesServer({ data: lang });
 }
 
 export async function fetchCmsForm(formKey: string, lang?: string): Promise<CmsForm | undefined> {
@@ -3223,4 +3707,147 @@ export async function createInquiry(payload: InquiryPayload) {
 
 export async function subscribeNewsletter(payload: NewsletterPayload) {
   return subscribeNewsletterServer({ data: payload });
+}
+
+// ── Email-gated PDF downloads (trips catalogue / programmed-trip programme) ──
+// trip-service POST /leads/download stores the lead (inquiry + CRM/Brevo
+// contact), emails the link and returns it. The PDF URL is resolved
+// server-side from the CMS / trip record; without an uploaded PDF the link
+// points at the website's own catalogue / printable programme page.
+export type PdfLeadPayload = {
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  kind: "catalogue" | "programme";
+  tripSlug?: string;
+  language?: string;
+  /** Site language code (en / es / fr) — picks the PDF language. */
+  lang?: string;
+  subscribeNewsletter?: boolean;
+  /** GDPR: privacy policy accepted (required by the backend). */
+  privacyConsent?: boolean;
+  pageUrl?: string;
+};
+
+export type PdfLeadResult = {
+  id: string;
+  status: string;
+  downloadUrl: string;
+  isPdf: boolean;
+  emailSent: boolean;
+};
+
+async function requestPdfDownloadInternal(payload: PdfLeadPayload): Promise<PdfLeadResult> {
+  const result = await apiFetch<PdfLeadResult>(
+    "/leads/download",
+    { method: "POST", body: JSON.stringify(payload) },
+    TRIP_SERVICE_API_BASE_URL,
+  );
+  return { ...result, downloadUrl: fixImageUrl(result.downloadUrl) };
+}
+
+const requestPdfDownloadServer = createServerFn({ method: "POST" })
+  .validator((payload: PdfLeadPayload) => payload)
+  .handler(async ({ data }) => requestPdfDownloadInternal(data));
+
+export async function requestPdfDownload(payload: PdfLeadPayload): Promise<PdfLeadResult> {
+  return requestPdfDownloadServer({ data: payload });
+}
+
+// ── Participant tasks ("My trip tasks", client feedback 02/11 #4) ──
+// The booking's private token is the only credential; calls go straight from
+// the browser to we_travel (same as the Make Your Own Trip checkout calls).
+export type ParticipantTaskType = "text" | "textarea" | "file" | "checkbox" | "select" | "date";
+
+export type ParticipantTask = {
+  id: string;
+  title: string;
+  description?: string | null;
+  stage: "registration" | "post_deposit" | "health_medical" | "pre_departure";
+  is_mandatory: boolean;
+  task_type: ParticipantTaskType;
+  options: string[];
+  optionLabels?: string[];
+};
+
+export type ParticipantTaskStage = {
+  key: ParticipantTask["stage"];
+  label: string;
+  unlockRule: string;
+  unlocked: boolean;
+  unlockedAt: string | null;
+  tasks: ParticipantTask[];
+};
+
+export type ParticipantTaskAnswer = {
+  taskId: string;
+  participantKey: string;
+  participantName?: string | null;
+  text?: string | null;
+  fileUrl?: string | null;
+  completed: boolean;
+  updatedAt?: string;
+};
+
+export type ParticipantTasksPage = {
+  trip: {
+    title: string;
+    slug?: string | null;
+    image?: string | null;
+    departureDate?: string | null;
+  };
+  booking: { ref: string; contactName: string; cancelled: boolean };
+  participants: { key: string; name: string }[];
+  stages: ParticipantTaskStage[];
+  responses: ParticipantTaskAnswer[];
+};
+
+const TASKS_URL = `${WE_TRAVEL_API_BASE_URL}/participant-tasks`;
+
+export async function fetchParticipantTasks(token: string): Promise<ParticipantTasksPage> {
+  const lang = getSiteLang();
+  const res = await fetch(
+    `${TASKS_URL}/${encodeURIComponent(token)}${lang !== "en" ? `?lang=${lang}` : ""}`,
+  );
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+
+export async function saveParticipantTaskAnswer(
+  token: string,
+  answer: {
+    taskId: string;
+    participantKey: string;
+    text?: string;
+    fileName?: string;
+    completed?: boolean;
+  },
+): Promise<ParticipantTaskAnswer> {
+  const res = await fetch(`${TASKS_URL}/${encodeURIComponent(token)}/responses`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(answer),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `Request failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function uploadParticipantTaskFile(
+  token: string,
+  file: File,
+): Promise<{ fileName: string; url: string }> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${TASKS_URL}/${encodeURIComponent(token)}/upload`, {
+    method: "POST",
+    body: form,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || `Upload failed (${res.status})`);
+  }
+  return res.json();
 }

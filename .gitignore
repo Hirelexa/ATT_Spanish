@@ -21,6 +21,7 @@ dist-ssr
 # Wrangler / Cloudflare
 .wrangler/
 .dev.vars
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -31,3 +32,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Documented example of the environment (no secrets)
+!.env.example
+
+# Vercel build output
+.vercel

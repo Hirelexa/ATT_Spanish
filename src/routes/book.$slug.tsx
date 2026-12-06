@@ -1,12 +1,35 @@
 import { useState, useEffect } from "react";
-import { createFileRoute, notFound, Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { createFileRoute, notFound, redirect, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { PayPalScriptProvider, PayPalButtons, FUNDING } from "@paypal/react-paypal-js";
 import { PageFrame } from "@/components/site/PageFrame";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { fetchTrip, fetchBankTransferSettings, createBooking, confirmPaypalOrder, validatePublicDiscount, PublicParticipant, PublicAddon } from "@/lib/api";
+import { privateHead } from "@/lib/seo";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  fetchTrip,
+  fetchPaymentMethods,
+  createBooking,
+  confirmPaypalOrder,
+  validatePublicDiscount,
+  PublicParticipant,
+  PublicAddon,
+  type BillingDetails,
+} from "@/lib/api";
 import { getToken, getUser, sendOtp, verifyOtp } from "@/lib/auth";
 import { getSiteLang } from "@/lib/i18n";
 import { cleanRawMarkup } from "@/lib/sanitizeProgramText";
+import { friendlyError } from "@/lib/friendlyError";
+import { addDaysISO, formatDateDMY, todayISO } from "@/lib/dates";
+import { scrollPageToTop } from "@/lib/scroll";
+import { Check, ChevronUp, Globe, Ticket } from "lucide-react";
+import { AddressFields, CountryField, type AddressKey } from "@/components/site/AddressFields";
+import { LEGAL_NOTE_URL } from "@/lib/site";
+import { ADDRESS_MAX, FIELD_MAX, clampTo, sameEmail } from "@/lib/travellerRules";
 
 const PAYPAL_CLIENT_ID = import.meta.env.VITE_PAYPAL_CLIENT_ID as string;
 
@@ -20,49 +43,177 @@ export const Route = createFileRoute("/book/$slug")({
   loader: async ({ params }) => {
     const trip = await fetchTrip(params.slug);
     if (!trip) throw notFound();
-    const bankSettings = await fetchBankTransferSettings();
-    return { trip, bankSettings };
-  },
-  head: ({ loaderData }) => {
-    if (!loaderData) {
-      return { meta: [{ title: "Trip not found — Artchitectours" }, { name: "robots", content: "noindex" }] };
+    // Catalogue trips are offered on request and can never be booked online
+    // (platform tests 25/11 #1.3): send the visitor to the trip page, where the
+    // "Get my budget" enquiry is.
+    if (trip.tripType === "catalogue") {
+      throw redirect({ to: "/trips/$slug", params: { slug: trip.slug } });
     }
-    const { trip } = loaderData;
-    return {
-      meta: [
-        { title: `Book ${trip.destination} — Artchitectours` },
-        { name: "description", content: `Reserve your spot on the ${trip.destination} architectural trip.` },
-      ],
-    };
+    // Admin → Payments → Payment methods: which methods to offer + the bank details.
+    const paymentMethods = await fetchPaymentMethods();
+    return { trip, paymentMethods };
   },
+  head: ({ loaderData }) =>
+    privateHead(loaderData ? `Book ${loaderData.trip.destination}` : "Trip not found"),
   component: BookingPage,
   notFoundComponent: () => (
-    <PageFrame><div className="p-10 uppercase tracking-[0.22em] font-mono">Trip not found</div></PageFrame>
+    <PageFrame>
+      <div className="p-10 uppercase tracking-[0.22em] font-mono">Trip not found</div>
+    </PageFrame>
   ),
 });
 
 const FIELD_CLS =
   "border border-[var(--ink)] bg-[var(--paper)] px-3.5 py-3.5 text-sm md:text-base uppercase font-mono tracking-[0.05em] text-[var(--ink)] focus:outline-none focus:bg-[oklch(0.96_0.004_90)]";
-const KICKER = "text-xs md:text-sm tracking-[0.14em] uppercase font-mono font-bold text-[var(--ink)]";
+const KICKER =
+  "text-xs md:text-sm tracking-[0.14em] uppercase font-mono font-bold text-[var(--ink)]";
 
 type FormLang = "EN" | "FR" | "ES" | "IT" | "NL" | "DE" | "PT";
 type Currency = "EUR" | "USD" | "GBP";
 
-const LANGUAGES: { code: FormLang; label: string; flag: string }[] = [
-  { code: "EN", label: "English", flag: "🇬🇧" },
-  { code: "FR", label: "Français", flag: "🇫🇷" },
-  { code: "ES", label: "Español", flag: "🇪🇸" },
-  { code: "IT", label: "Italiano", flag: "🇮🇹" },
-  { code: "NL", label: "Nederlands", flag: "🇳🇱" },
-  { code: "DE", label: "Deutsch", flag: "🇩🇪" },
-  { code: "PT", label: "Português", flag: "🇵🇹" },
+const LANGUAGES: { code: FormLang; label: string }[] = [
+  { code: "EN", label: "English" },
+  { code: "FR", label: "Français" },
+  { code: "ES", label: "Español" },
+  { code: "IT", label: "Italiano" },
+  { code: "NL", label: "Nederlands" },
+  { code: "DE", label: "Deutsch" },
+  { code: "PT", label: "Português" },
 ];
 
-const CURRENCIES: { code: Currency; symbol: string; flag: string; rate: number }[] = [
-  { code: "EUR", symbol: "€", flag: "🇪🇺", rate: 1.0 },
-  { code: "USD", symbol: "$", flag: "🇺🇸", rate: 1.08 },
-  { code: "GBP", symbol: "£", flag: "🇬🇧", rate: 0.85 },
+const CURRENCIES: { code: Currency; symbol: string; rate: number }[] = [
+  { code: "EUR", symbol: "€", rate: 1.0 },
+  { code: "USD", symbol: "$", rate: 1.08 },
+  { code: "GBP", symbol: "£", rate: 0.85 },
 ];
+
+// Form fields 01/12: labels of the fields added to match the old WeTravel
+// checkout (nationality, preferred language, structured address, invoice
+// details, consents). Every field is saved in its own database column.
+const FIELDS_I18N: Record<string, Record<string, string>> = {
+  EN: {
+    homeAddress: "Home address",
+    nationality: "Nationality",
+    preferredLanguage: "Preferred language",
+    optional: "optional",
+    invoiceDetails: "Invoice details",
+    invoiceHint: "The invoice is issued to the lead participant at the address above.",
+    invoiceDifferent: "Invoice to a company or a different address",
+    billingName: "Name or company",
+    billingVat: "VAT / Tax ID",
+    consents: "Booking conditions & privacy",
+    acceptTerms: "I accept the booking conditions of this trip",
+    acceptPrivacy: "I have read and accept the privacy policy",
+    privacyPolicy: "privacy policy",
+    newsletter: "I want to receive the Artchitectours newsletter",
+    consentsRequired: "Please accept the booking conditions and the privacy policy to continue.",
+  },
+  ES: {
+    homeAddress: "Dirección",
+    nationality: "Nacionalidad",
+    preferredLanguage: "Idioma preferido",
+    optional: "opcional",
+    invoiceDetails: "Datos de facturación",
+    invoiceHint: "La factura se emite a nombre del participante principal con la dirección indicada.",
+    invoiceDifferent: "Facturar a una empresa o a otra dirección",
+    billingName: "Nombre o empresa",
+    billingVat: "NIF / CIF",
+    consents: "Condiciones de reserva y privacidad",
+    acceptTerms: "Acepto las condiciones de reserva de este viaje",
+    acceptPrivacy: "He leído y acepto la política de privacidad",
+    privacyPolicy: "política de privacidad",
+    newsletter: "Quiero recibir la newsletter de Artchitectours",
+    consentsRequired: "Acepta las condiciones de reserva y la política de privacidad para continuar.",
+  },
+  FR: {
+    homeAddress: "Adresse",
+    nationality: "Nationalité",
+    preferredLanguage: "Langue préférée",
+    optional: "facultatif",
+    invoiceDetails: "Facturation",
+    invoiceHint: "La facture est émise au nom du participant principal, à l'adresse ci-dessus.",
+    invoiceDifferent: "Facturer une entreprise ou une autre adresse",
+    billingName: "Nom ou entreprise",
+    billingVat: "N° TVA / identifiant fiscal",
+    consents: "Conditions de réservation et confidentialité",
+    acceptTerms: "J'accepte les conditions de réservation de ce voyage",
+    acceptPrivacy: "J'ai lu et j'accepte la politique de confidentialité",
+    privacyPolicy: "politique de confidentialité",
+    newsletter: "Je souhaite recevoir la newsletter d'Artchitectours",
+    consentsRequired: "Veuillez accepter les conditions de réservation et la politique de confidentialité.",
+  },
+  IT: {
+    homeAddress: "Indirizzo",
+    nationality: "Nazionalità",
+    preferredLanguage: "Lingua preferita",
+    optional: "facoltativo",
+    invoiceDetails: "Dati di fatturazione",
+    invoiceHint: "La fattura è intestata al partecipante principale all'indirizzo indicato.",
+    invoiceDifferent: "Fatturare a un'azienda o a un altro indirizzo",
+    billingName: "Nome o azienda",
+    billingVat: "Partita IVA / codice fiscale",
+    consents: "Condizioni di prenotazione e privacy",
+    acceptTerms: "Accetto le condizioni di prenotazione di questo viaggio",
+    acceptPrivacy: "Ho letto e accetto l'informativa sulla privacy",
+    privacyPolicy: "informativa sulla privacy",
+    newsletter: "Voglio ricevere la newsletter di Artchitectours",
+    consentsRequired: "Accetta le condizioni di prenotazione e l'informativa sulla privacy per continuare.",
+  },
+  NL: {
+    homeAddress: "Adres",
+    nationality: "Nationaliteit",
+    preferredLanguage: "Voorkeurstaal",
+    optional: "optioneel",
+    invoiceDetails: "Factuurgegevens",
+    invoiceHint: "De factuur wordt opgesteld op naam van de hoofddeelnemer op het adres hierboven.",
+    invoiceDifferent: "Factureren aan een bedrijf of een ander adres",
+    billingName: "Naam of bedrijf",
+    billingVat: "Btw-nummer",
+    consents: "Boekingsvoorwaarden en privacy",
+    acceptTerms: "Ik accepteer de boekingsvoorwaarden van deze reis",
+    acceptPrivacy: "Ik heb het privacybeleid gelezen en ga ermee akkoord",
+    privacyPolicy: "privacybeleid",
+    newsletter: "Ik wil de nieuwsbrief van Artchitectours ontvangen",
+    consentsRequired: "Accepteer de boekingsvoorwaarden en het privacybeleid om verder te gaan.",
+  },
+  DE: {
+    homeAddress: "Adresse",
+    nationality: "Staatsangehörigkeit",
+    preferredLanguage: "Bevorzugte Sprache",
+    optional: "optional",
+    invoiceDetails: "Rechnungsdaten",
+    invoiceHint: "Die Rechnung wird auf den Hauptteilnehmer an die obige Adresse ausgestellt.",
+    invoiceDifferent: "Rechnung an eine Firma oder eine andere Adresse",
+    billingName: "Name oder Firma",
+    billingVat: "USt-IdNr. / Steuernummer",
+    consents: "Buchungsbedingungen und Datenschutz",
+    acceptTerms: "Ich akzeptiere die Buchungsbedingungen dieser Reise",
+    acceptPrivacy: "Ich habe die Datenschutzerklärung gelesen und akzeptiere sie",
+    privacyPolicy: "Datenschutzerklärung",
+    newsletter: "Ich möchte den Newsletter von Artchitectours erhalten",
+    consentsRequired: "Bitte akzeptieren Sie die Buchungsbedingungen und die Datenschutzerklärung.",
+  },
+  PT: {
+    homeAddress: "Morada",
+    nationality: "Nacionalidade",
+    preferredLanguage: "Idioma preferido",
+    optional: "opcional",
+    invoiceDetails: "Dados de faturação",
+    invoiceHint: "A fatura é emitida em nome do participante principal, na morada indicada.",
+    invoiceDifferent: "Faturar a uma empresa ou a outra morada",
+    billingName: "Nome ou empresa",
+    billingVat: "NIF / número de contribuinte",
+    consents: "Condições de reserva e privacidade",
+    acceptTerms: "Aceito as condições de reserva desta viagem",
+    acceptPrivacy: "Li e aceito a política de privacidade",
+    privacyPolicy: "política de privacidade",
+    newsletter: "Quero receber a newsletter da Artchitectours",
+    consentsRequired: "Aceite as condições de reserva e a política de privacidade para continuar.",
+  },
+};
+
+// Languages a traveller can choose for the trip / our communication.
+const PREFERRED_LANGUAGES = ["English", "Spanish", "French", "Catalan", "Portuguese", "Italian", "German", "Dutch"];
 
 const FORM_I18N: Record<FormLang, Record<string, string>> = {
   EN: {
@@ -156,7 +307,8 @@ const FORM_I18N: Record<FormLang, Record<string, string>> = {
     depositDueAtBooking: "Acompte dû à la réservation",
     firstPaymentDue: "1er versement dû le",
     finalPaymentDue: "Versement final dû le",
-    autoChargeNotice: "Nous débiterons automatiquement votre moyen de paiement aux dates ci-dessus.",
+    autoChargeNotice:
+      "Nous débiterons automatiquement votre moyen de paiement aux dates ci-dessus.",
     back: "Retour",
   },
   ES: {
@@ -396,20 +548,23 @@ const FORM_I18N: Record<FormLang, Record<string, string>> = {
   },
 };
 
+// DD/MM/YYYY whatever the browser locale (client feedback 25/11 #2.4).
 function formatDepartureDate(iso: string) {
-  return new Date(iso + "T00:00:00").toLocaleDateString(undefined, { day: "2-digit", month: "long", year: "numeric" });
+  return formatDateDMY(iso);
 }
 
 function BookingPage() {
   return (
-    <PayPalScriptProvider options={{ clientId: PAYPAL_CLIENT_ID, currency: "EUR", intent: "capture" }}>
+    <PayPalScriptProvider
+      options={{ clientId: PAYPAL_CLIENT_ID, currency: "EUR", intent: "capture" }}
+    >
       <BookingForm />
     </PayPalScriptProvider>
   );
 }
 
 function BookingForm() {
-  const { trip, bankSettings } = Route.useLoaderData();
+  const { trip, paymentMethods } = Route.useLoaderData();
   const { date: selectedDate, tourId: selectedTourId } = Route.useSearch();
   const navigate = useNavigate();
   const router = useRouter();
@@ -427,12 +582,13 @@ function BookingForm() {
   useEffect(() => setMounted(true), []);
 
   // Form Language & Currency State
-  const [formLang, setFormLang] = useState<FormLang>("ES");
+  const [formLang, setFormLang] = useState<FormLang>("EN");
   const [langDropdownOpen, setLangDropdownOpen] = useState(false);
   const [showMoreInfo, setShowMoreInfo] = useState(false);
   const [currency, setCurrency] = useState<Currency>("EUR");
 
   const t = FORM_I18N[formLang] || FORM_I18N.EN;
+  const tf = { ...FIELDS_I18N.EN, ...(FIELDS_I18N[formLang] || {}) };
   const currObj = CURRENCIES.find((c) => c.code === currency) || CURRENCIES[0];
 
   // Wizard Step State
@@ -455,8 +611,38 @@ function BookingForm() {
 
   // Participants Information (1..travelers)
   const [participants, setParticipants] = useState<PublicParticipant[]>([
-    { firstName: user?.first_name || "", lastName: user?.last_name || "", email: user?.email || "" },
+    {
+      firstName: user?.first_name || "",
+      lastName: user?.last_name || "",
+      email: user?.email || "",
+    },
   ]);
+
+  // Form fields 01/12: invoice details + consents (own booking columns).
+  const [invoiceDifferent, setInvoiceDifferent] = useState(false);
+  const [billing, setBilling] = useState<BillingDetails>({});
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyConsent, setPrivacyConsent] = useState(false);
+  const [subscribeNewsletter, setSubscribeNewsletter] = useState(false);
+  const consentsOk = termsAccepted && privacyConsent;
+  const billingAddress = {
+    addressStreet: billing.billingStreet,
+    addressNumber: billing.billingNumber,
+    addressFloor: billing.billingFloor,
+    postalCode: billing.billingPostalCode,
+    city: billing.billingCity,
+    province: billing.billingProvince,
+    country: billing.billingCountry,
+  };
+  const BILLING_KEY: Record<AddressKey, keyof BillingDetails> = {
+    addressStreet: "billingStreet",
+    addressNumber: "billingNumber",
+    addressFloor: "billingFloor",
+    postalCode: "billingPostalCode",
+    city: "billingCity",
+    province: "billingProvince",
+    country: "billingCountry",
+  };
 
   // Add-ons & Discount Code State
   // Keyed by row index rather than name — two add-ons on the same trip can share
@@ -477,6 +663,21 @@ function BookingForm() {
   type Method = "paypal" | "card" | "bank";
   const [paymentMethod, setPaymentMethod] = useState<Method>("card");
 
+  // Methods switched on in Admin → Payments → Payment methods. "card" is PayPal's
+  // card funding source, so it follows the PayPal switch. If the settings can't be
+  // loaded every method stays visible (the booking endpoint still refuses one that
+  // is switched off).
+  const paypalAvailable = paymentMethods ? paymentMethods.paypal_enabled : true;
+  const bankAvailable = paymentMethods ? paymentMethods.bank_transfer_enabled : true;
+  const availableMethods: Method[] = [
+    ...(paypalAvailable ? (["card", "paypal"] as Method[]) : []),
+    ...(bankAvailable ? (["bank"] as Method[]) : []),
+  ];
+  const methodAvailable = availableMethods.includes(paymentMethod);
+  useEffect(() => {
+    if (!methodAvailable && availableMethods.length > 0) setPaymentMethod(availableMethods[0]);
+  }, [methodAvailable, availableMethods.length]);
+
   // Sync travelers count with participants array
   useEffect(() => {
     setParticipants((prev) => {
@@ -493,7 +694,12 @@ function BookingForm() {
     setParticipants((prev) => {
       if (prev.length === 0) return prev;
       const copy = [...prev];
-      copy[0] = { ...copy[0], firstName: buyerFirstName, lastName: buyerLastName, email: buyerEmail };
+      copy[0] = {
+        ...copy[0],
+        firstName: buyerFirstName,
+        lastName: buyerLastName,
+        email: buyerEmail,
+      };
       return copy;
     });
   }, [buyerFirstName, buyerLastName, buyerEmail]);
@@ -524,11 +730,13 @@ function BookingForm() {
   const tripTotalEUR = Math.max(0, rawTotalEUR - discountApplied);
 
   // Dynamic deposit calculation — uses paymentPlan.depositAmount if configured by admin, or depositAmount
-  const depositPerPerson = selectedPackage?.paymentPlan?.depositAmount != null && selectedPackage.paymentPlan.depositAmount > 0
-    ? selectedPackage.paymentPlan.depositAmount
-    : (selectedPackage?.depositAmount && selectedPackage.depositAmount > 0
+  const depositPerPerson =
+    selectedPackage?.paymentPlan?.depositAmount != null &&
+    selectedPackage.paymentPlan.depositAmount > 0
+      ? selectedPackage.paymentPlan.depositAmount
+      : selectedPackage?.depositAmount && selectedPackage.depositAmount > 0
         ? selectedPackage.depositAmount
-        : Math.min(300, Math.max(100, Math.round(basePriceEUR * 0.25))));
+        : Math.min(300, Math.max(100, Math.round(basePriceEUR * 0.25)));
 
   const depositAmountEUR = Math.min(depositPerPerson * travelers, tripTotalEUR);
   const hasDepositPlan = depositAmountEUR > 0;
@@ -546,11 +754,24 @@ function BookingForm() {
   };
 
   const now = Date.now();
-  const departure = trip.departures?.find(
-    (d) =>
-      new Date(d.date).getTime() >= now &&
-      ((selectedTourId && d.tourId === selectedTourId) || (selectedDate && d.date === selectedDate))
-  ) || trip.departures?.[0];
+  const departure =
+    trip.departures?.find(
+      (d) =>
+        new Date(d.date).getTime() >= now &&
+        ((selectedTourId && d.tourId === selectedTourId) ||
+          (selectedDate && d.date === selectedDate)),
+    ) || trip.departures?.[0];
+
+  // Booking lead time (platform tests 25/11 #2.15): the backend refuses online
+  // bookings closer to departure than the trip's booking policy, so say it up
+  // front instead of failing at payment.
+  const leadDays = trip.bookingLeadDays ?? null;
+  const bookingClosesOn =
+    departure?.date && leadDays ? addDaysISO(String(departure.date).slice(0, 10), -leadDays) : null;
+  const bookingClosed = !!bookingClosesOn && todayISO() > bookingClosesOn;
+  const bookingClosedMessage = bookingClosed
+    ? `Online booking for this departure closed on ${formatDateDMY(bookingClosesOn)} (${leadDays} days before departure). Please contact us to check availability.`
+    : null;
 
   const handleApplyDiscount = async () => {
     const code = discountInput.trim().toUpperCase();
@@ -559,10 +780,15 @@ function BookingForm() {
     try {
       const result = await validatePublicDiscount(code, trip.slug);
       if (result.valid && result.type && result.value != null) {
-        const amount = result.type === "percent" ? Math.round(rawTotalEUR * (result.value / 100)) : result.value;
+        const amount =
+          result.type === "percent" ? Math.round(rawTotalEUR * (result.value / 100)) : result.value;
         setDiscountApplied(amount);
         setAppliedDiscountCode(code);
-        setDiscountMsg(result.type === "percent" ? `${result.value}% discount applied!` : `€${result.value} discount applied!`);
+        setDiscountMsg(
+          result.type === "percent"
+            ? `${result.value}% discount applied!`
+            : `€${result.value} discount applied!`,
+        );
       } else {
         setDiscountApplied(0);
         setAppliedDiscountCode(null);
@@ -576,8 +802,6 @@ function BookingForm() {
       setDiscountLoading(false);
     }
   };
-
-
 
   function handleAddonQtyChange(index: number, quantity: number) {
     setAddonQuantities((prev) => ({ ...prev, [index]: quantity }));
@@ -595,8 +819,15 @@ function BookingForm() {
     e.preventDefault();
     setError(null);
 
+    if (bookingClosedMessage) {
+      setError(bookingClosedMessage);
+      return;
+    }
+
     if (step === 2) {
-      if (buyerEmail !== buyerConfirmEmail) {
+      // 02/12: emails are unique ignoring case / blanks in the database, so
+      // "Ana@x.com" and "ana@x.com " are the same address here too.
+      if (!sameEmail(buyerEmail, buyerConfirmEmail)) {
         setError("Buyer email and confirm email do not match.");
         return;
       }
@@ -604,7 +835,17 @@ function BookingForm() {
 
     if (step < 4) {
       setStep((s) => (s + 1) as 1 | 2 | 3 | 4);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollPageToTop();
+      return;
+    }
+
+    if (!methodAvailable) {
+      setError("Online payment isn't available right now. Please contact us to complete this booking.");
+      return;
+    }
+
+    if (!consentsOk) {
+      setError(tf.consentsRequired);
       return;
     }
 
@@ -619,20 +860,29 @@ function BookingForm() {
     try {
       await createBooking(buildBookingPayload("bank"));
       setSubmitted(true);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollPageToTop();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setError(friendlyError(err, "Something went wrong. Please try again."));
     } finally {
       setSubmitting(false);
     }
   }
 
   function buildBookingPayload(method: Method) {
+    const lead = participants[0];
     return {
       tripSlug: trip.slug,
       name: `${buyerFirstName} ${buyerLastName}`,
-      email: buyerEmail,
-      phone: participants[0]?.phone || "",
+      email: buyerEmail.trim(),
+      phone: lead?.phone || "",
+      // Form fields 01/12: contact person, invoice details and consents.
+      firstName: buyerFirstName,
+      lastName: buyerLastName,
+      country: lead?.country || undefined,
+      ...(invoiceDifferent ? billing : {}),
+      termsAccepted,
+      privacyConsent,
+      subscribeNewsletter,
       travelers,
       // Backend only distinguishes "bank" vs "paypal" — the "card" funding
       // source is a frontend PayPalButtons rendering choice, still captured
@@ -672,8 +922,10 @@ function BookingForm() {
                 Thanks — you're almost booked.
               </h2>
               <p className="text-sm leading-relaxed max-w-md">
-                We've received your details for {trip.destination}. Our team will confirm availability
-                against the {departure ? formatDepartureDate(departure.date) : trip.dates.toLowerCase()} departure and follow up by email.
+                We've received your details for {trip.destination}. Our team will confirm
+                availability against the{" "}
+                {departure ? formatDepartureDate(departure.date) : trip.dates.toLowerCase()}{" "}
+                departure and follow up by email.
               </p>
               <div className="flex flex-wrap items-center gap-4 mt-2">
                 <Link
@@ -687,11 +939,24 @@ function BookingForm() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="grid gap-8">
-              
+              {bookingClosedMessage && (
+                <p
+                  role="alert"
+                  className="border-2 border-[var(--ink)] bg-[var(--coral)] px-4 py-3 text-sm font-bold text-white"
+                >
+                  {bookingClosedMessage}
+                </p>
+              )}
               {/* TOP HEADER: LANGUAGE DROPDOWN */}
               <div className="flex items-center justify-between border-b border-[var(--ink)] pb-4">
                 <div className={KICKER}>
-                  {step === 1 ? t.package : step === 2 ? t.participantInfo : step === 3 ? t.addons : t.payment}
+                  {step === 1
+                    ? t.package
+                    : step === 2
+                      ? t.participantInfo
+                      : step === 3
+                        ? t.addons
+                        : t.payment}
                 </div>
 
                 {/* ISOLATED FORM LANGUAGE SELECTOR */}
@@ -701,8 +966,9 @@ function BookingForm() {
                     onClick={() => setLangDropdownOpen((o) => !o)}
                     className="flex items-center gap-1.5 border border-[var(--ink)] bg-[var(--paper)] px-3 py-1.5 text-xs font-bold uppercase tracking-wider hover:bg-[oklch(0.96_0.004_90)] cursor-pointer"
                   >
-                    <span>🌐 {activeLangObj.code}</span>
-                    <span className="text-[9px]">▲</span>
+                    <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{activeLangObj.code}</span>
+                    <ChevronUp className="w-3 h-3" aria-hidden="true" />
                   </button>
                   {langDropdownOpen && (
                     <div className="absolute right-0 top-full mt-1 w-40 bg-[var(--paper)] border border-[var(--ink)] shadow-[4px_4px_0_0_var(--ink)] z-50 py-1">
@@ -719,7 +985,7 @@ function BookingForm() {
                           }`}
                         >
                           <span>{l.label}</span>
-                          <span>{l.flag}</span>
+                          <span className="opacity-60">{l.code}</span>
                         </button>
                       ))}
                     </div>
@@ -741,7 +1007,9 @@ function BookingForm() {
                               key={pkg.id}
                               className={
                                 "flex items-start gap-3 p-4 border border-[var(--ink)] cursor-pointer transition-colors " +
-                                (active ? "bg-[oklch(0.96_0.004_90)]" : "bg-[var(--paper)] hover:bg-[oklch(0.97_0.008_235)]")
+                                (active
+                                  ? "bg-[oklch(0.96_0.004_90)]"
+                                  : "bg-[var(--paper)] hover:bg-[oklch(0.97_0.008_235)]")
                               }
                             >
                               <input
@@ -753,11 +1021,24 @@ function BookingForm() {
                               />
                               <div className="flex-1">
                                 <div className="flex justify-between gap-3">
-                                  <span className="uppercase tracking-[0.05em] font-bold text-sm">{pkg.name}</span>
-                                  <span className="font-bold text-sm whitespace-nowrap">{fmt(pkg.price)}</span>
+                                  <span className="uppercase tracking-[0.05em] font-bold text-sm">
+                                    {pkg.name}
+                                  </span>
+                                  <span className="font-bold text-sm whitespace-nowrap">
+                                    {/* Reduced price published: the real
+                                        price struck through (client 05/12 #2). */}
+                                    {pkg.originalPrice && pkg.originalPrice > pkg.price ? (
+                                      <s className="mr-1.5 font-semibold text-[var(--ink)]/55">
+                                        {fmt(pkg.originalPrice)}
+                                      </s>
+                                    ) : null}
+                                    {fmt(pkg.price)}
+                                  </span>
                                 </div>
                                 {pkg.description && (
-                                  <div className="text-[var(--ink)]/80 text-sm mt-1 leading-relaxed">{pkg.description}</div>
+                                  <div className="text-[var(--ink)]/80 text-sm mt-1 leading-relaxed">
+                                    {pkg.description}
+                                  </div>
                                 )}
                               </div>
                             </label>
@@ -786,7 +1067,9 @@ function BookingForm() {
                           <div className={KICKER}>{t.totalPricePerPerson}</div>
                           <div className="text-xl font-bold uppercase">{fmt(basePriceEUR)}</div>
                           {hasDepositPlan && (
-                            <div className="text-sm font-semibold text-[var(--ink)]/80">{t.deposit}: {fmt(depositPerPerson)}</div>
+                            <div className="text-sm font-semibold text-[var(--ink)]/80">
+                              {t.deposit}: {fmt(depositPerPerson)}
+                            </div>
                           )}
                         </div>
                       </div>
@@ -794,34 +1077,43 @@ function BookingForm() {
                       <div className="text-sm text-[var(--ink)]/85 space-y-1 mb-6 font-medium">
                         <div>{t.availableUntil}</div>
                         <div>{t.totalPriceIncluded}</div>
-                        {((trip.bookingConditions?.length ?? 0) > 0 || (trip.cancellation?.length ?? 0) > 0) && (
+                        {((trip.bookingConditions?.length ?? 0) > 0 ||
+                          (trip.cancellation?.length ?? 0) > 0) && (
                           <button
                             type="button"
                             onClick={() => setShowMoreInfo((v) => !v)}
                             aria-expanded={showMoreInfo}
                             className="text-[var(--coral)] font-bold uppercase tracking-wider hover:underline cursor-pointer"
                           >
-                            {showMoreInfo ? t.readLess ?? "Read less" : t.readMore}
+                            {showMoreInfo ? (t.readLess ?? "Read less") : t.readMore}
                           </button>
                         )}
                         {showMoreInfo && (
                           <div className="pt-3 space-y-4 normal-case font-normal text-[var(--ink)]">
                             {(trip.bookingConditions?.length ?? 0) > 0 && (
                               <div>
-                                <div className="text-xs uppercase tracking-wider font-extrabold mb-1.5">Booking conditions</div>
+                                <div className="text-xs uppercase tracking-wider font-extrabold mb-1.5">
+                                  Booking conditions
+                                </div>
                                 <ul className="space-y-1">
                                   {trip.bookingConditions!.map((item, i) => (
-                                    <li key={i} className="text-sm leading-relaxed">{cleanRawMarkup(item)}</li>
+                                    <li key={i} className="text-sm leading-relaxed">
+                                      {cleanRawMarkup(item)}
+                                    </li>
                                   ))}
                                 </ul>
                               </div>
                             )}
                             {(trip.cancellation?.length ?? 0) > 0 && (
                               <div>
-                                <div className="text-xs uppercase tracking-wider font-extrabold mb-1.5">Cancellation</div>
+                                <div className="text-xs uppercase tracking-wider font-extrabold mb-1.5">
+                                  Cancellation
+                                </div>
                                 <ul className="space-y-1">
                                   {trip.cancellation!.map((item, i) => (
-                                    <li key={i} className="text-sm leading-relaxed">{cleanRawMarkup(item)}</li>
+                                    <li key={i} className="text-sm leading-relaxed">
+                                      {cleanRawMarkup(item)}
+                                    </li>
                                   ))}
                                 </ul>
                               </div>
@@ -834,7 +1126,9 @@ function BookingForm() {
                       <div className="grid gap-3">
                         <label
                           className={`flex items-center gap-3 p-3.5 border border-[var(--ink)] cursor-pointer transition-colors ${
-                            effectivePaymentAmountType === "full" ? "bg-[oklch(0.96_0.004_90)] border-2 border-[var(--coral)]" : "bg-[var(--paper)] hover:bg-[oklch(0.97_0.008_235)]"
+                            effectivePaymentAmountType === "full"
+                              ? "bg-[oklch(0.96_0.004_90)] border-2 border-[var(--coral)]"
+                              : "bg-[var(--paper)] hover:bg-[oklch(0.97_0.008_235)]"
                           }`}
                         >
                           <input
@@ -851,7 +1145,9 @@ function BookingForm() {
 
                         <label
                           className={`flex items-start gap-3 p-3.5 border border-[var(--ink)] cursor-pointer transition-colors ${
-                            effectivePaymentAmountType === "deposit" ? "bg-[oklch(0.96_0.004_90)] border-2 border-[var(--coral)]" : "bg-[var(--paper)] hover:bg-[oklch(0.97_0.008_235)]"
+                            effectivePaymentAmountType === "deposit"
+                              ? "bg-[oklch(0.96_0.004_90)] border-2 border-[var(--coral)]"
+                              : "bg-[var(--paper)] hover:bg-[oklch(0.97_0.008_235)]"
                           }`}
                         >
                           <input
@@ -862,16 +1158,24 @@ function BookingForm() {
                             className="accent-[var(--coral)] w-4 h-4 mt-1"
                           />
                           <div className="flex-1 text-xs uppercase tracking-[0.05em]">
-                            <div className="font-bold text-sm md:text-base">{t.payAmountDue} — {fmt(depositAmountEUR)}</div>
+                            <div className="font-bold text-sm md:text-base">
+                              {t.payAmountDue} — {fmt(depositAmountEUR)}
+                            </div>
                             <div className="mt-2 space-y-1.5 text-xs md:text-sm text-[var(--ink)]/90 font-medium border-t border-[var(--ink)]/15 pt-2">
                               {selectedPackage?.paymentPlan?.schedule?.length ? (
                                 selectedPackage.paymentPlan.schedule.map((item, idx) => {
-                                  const isDeposit = idx === 0 || item.name.toLowerCase().includes("deposit");
+                                  const isDeposit =
+                                    idx === 0 || item.name.toLowerCase().includes("deposit");
                                   const itemAmount = (item.amount || 0) * travelers;
                                   return (
-                                    <div key={idx} className={`flex justify-between items-center ${isDeposit ? "font-bold" : ""}`}>
+                                    <div
+                                      key={idx}
+                                      className={`flex justify-between items-center ${isDeposit ? "font-bold" : ""}`}
+                                    >
                                       <span>• {fmt(itemAmount)}</span>
-                                      <span className={isDeposit ? "text-[var(--coral)]" : "opacity-80"}>
+                                      <span
+                                        className={isDeposit ? "text-[var(--coral)]" : "opacity-80"}
+                                      >
                                         {item.name} {item.dueDate ? `(${item.dueDate})` : ""}
                                       </span>
                                     </div>
@@ -881,19 +1185,27 @@ function BookingForm() {
                                 <>
                                   <div className="flex justify-between items-center font-bold">
                                     <span>• {fmt(depositAmountEUR)}</span>
-                                    <span className="text-[var(--coral)]">Deposit due at booking</span>
+                                    <span className="text-[var(--coral)]">
+                                      Deposit due at booking
+                                    </span>
                                   </div>
                                   <div className="flex justify-between items-center">
                                     <span>• {fmt(firstInstallmentEUR)}</span>
-                                    <span className="opacity-80">1st payment due 60 days before trip</span>
+                                    <span className="opacity-80">
+                                      1st payment due 60 days before trip
+                                    </span>
                                   </div>
                                   <div className="flex justify-between items-center">
                                     <span>• {fmt(finalInstallmentEUR)}</span>
-                                    <span className="opacity-80">Final payment due 30 days before trip</span>
+                                    <span className="opacity-80">
+                                      Final payment due 30 days before trip
+                                    </span>
                                   </div>
                                 </>
                               )}
-                              <div className="italic text-[10px] text-[var(--muted-foreground)] pt-1">{t.autoChargeNotice}</div>
+                              <div className="italic text-[10px] text-[var(--muted-foreground)] pt-1">
+                                {t.autoChargeNotice}
+                              </div>
                             </div>
                           </div>
                         </label>
@@ -912,21 +1224,27 @@ function BookingForm() {
                       <div className={KICKER}>{t.buyerInfo}</div>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <label className="grid gap-2">
-                          <span className={KICKER}>{t.firstName} <span className="text-[var(--coral)]">*</span></span>
+                          <span className={KICKER}>
+                            {t.firstName} <span className="text-[var(--coral)]">*</span>
+                          </span>
                           <input
                             required
                             type="text"
                             value={buyerFirstName}
+                            maxLength={FIELD_MAX.contactName}
                             onChange={(e) => setBuyerFirstName(e.target.value)}
                             className={FIELD_CLS}
                           />
                         </label>
                         <label className="grid gap-2">
-                          <span className={KICKER}>{t.lastName} <span className="text-[var(--coral)]">*</span></span>
+                          <span className={KICKER}>
+                            {t.lastName} <span className="text-[var(--coral)]">*</span>
+                          </span>
                           <input
                             required
                             type="text"
                             value={buyerLastName}
+                            maxLength={FIELD_MAX.contactName}
                             onChange={(e) => setBuyerLastName(e.target.value)}
                             className={FIELD_CLS}
                           />
@@ -935,21 +1253,27 @@ function BookingForm() {
 
                       <div className="grid gap-4 sm:grid-cols-2">
                         <label className="grid gap-2">
-                          <span className={KICKER}>{t.email} <span className="text-[var(--coral)]">*</span></span>
+                          <span className={KICKER}>
+                            {t.email} <span className="text-[var(--coral)]">*</span>
+                          </span>
                           <input
                             required
                             type="email"
                             value={buyerEmail}
+                            maxLength={FIELD_MAX.email}
                             onChange={(e) => setBuyerEmail(e.target.value)}
                             className={FIELD_CLS}
                           />
                         </label>
                         <label className="grid gap-2">
-                          <span className={KICKER}>{t.confirmEmail} <span className="text-[var(--coral)]">*</span></span>
+                          <span className={KICKER}>
+                            {t.confirmEmail} <span className="text-[var(--coral)]">*</span>
+                          </span>
                           <input
                             required
                             type="email"
                             value={buyerConfirmEmail}
+                            maxLength={FIELD_MAX.email}
                             onChange={(e) => setBuyerConfirmEmail(e.target.value)}
                             className={FIELD_CLS}
                           />
@@ -961,26 +1285,51 @@ function BookingForm() {
                     {participants.map((p, idx) => (
                       <div key={idx} className="border border-[var(--ink)] bg-[var(--paper)]">
                         <div className="bg-[var(--ink)] text-[var(--paper)] px-4 py-2.5 text-xs font-bold uppercase tracking-[0.2em] flex items-center justify-between">
-                          <span>Participant {idx + 1} {idx === 0 ? "(Lead)" : ""}</span>
-                          <span>▲</span>
+                          <span>
+                            Participant {idx + 1} {idx === 0 ? "(Lead)" : ""}
+                          </span>
+                          <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
                         </div>
                         <div className="grid gap-4 p-4 sm:p-6">
                           <div className="grid gap-4 sm:grid-cols-2">
                             <label className="grid gap-2">
-                              <span className={KICKER}>{t.firstName} <span className="text-[var(--coral)]">*</span></span>
-                              <input required type="text" value={p.firstName} onChange={(e) => updateParticipant(idx, "firstName", e.target.value)} className={FIELD_CLS} />
+                              <span className={KICKER}>
+                                {t.firstName} <span className="text-[var(--coral)]">*</span>
+                              </span>
+                              <input
+                                required
+                                type="text"
+                                value={p.firstName}
+                                maxLength={FIELD_MAX.contactName}
+                                onChange={(e) =>
+                                  updateParticipant(idx, "firstName", e.target.value)
+                                }
+                                className={FIELD_CLS}
+                              />
                             </label>
                             <label className="grid gap-2">
-                              <span className={KICKER}>{t.lastName} <span className="text-[var(--coral)]">*</span></span>
-                              <input required type="text" value={p.lastName} onChange={(e) => updateParticipant(idx, "lastName", e.target.value)} className={FIELD_CLS} />
+                              <span className={KICKER}>
+                                {t.lastName} <span className="text-[var(--coral)]">*</span>
+                              </span>
+                              <input
+                                required
+                                type="text"
+                                value={p.lastName}
+                                maxLength={FIELD_MAX.contactName}
+                                onChange={(e) => updateParticipant(idx, "lastName", e.target.value)}
+                                className={FIELD_CLS}
+                              />
                             </label>
 
                             <div className="grid gap-2 sm:col-span-2">
-                              <span className={KICKER}>{t.email} <span className="text-[var(--coral)]">*</span></span>
+                              <span className={KICKER}>
+                                {t.email} <span className="text-[var(--coral)]">*</span>
+                              </span>
                               <input
                                 required
                                 type="email"
                                 value={p.email || ""}
+                                maxLength={FIELD_MAX.email}
                                 onChange={(e) => updateParticipant(idx, "email", e.target.value)}
                                 className={FIELD_CLS}
                               />
@@ -988,39 +1337,126 @@ function BookingForm() {
 
                             <div className="grid gap-2">
                               <span className={KICKER}>VAT Number (Optional)</span>
-                              <input type="text" placeholder={t.yourAnswer} value={p.vatNumber || ""} onChange={(e) => updateParticipant(idx, "vatNumber", e.target.value)} className={FIELD_CLS} />
+                              <input
+                                type="text"
+                                placeholder={t.yourAnswer}
+                                value={p.vatNumber || ""}
+                                maxLength={FIELD_MAX.vat}
+                                onChange={(e) =>
+                                  updateParticipant(idx, "vatNumber", e.target.value)
+                                }
+                                className={FIELD_CLS}
+                              />
                             </div>
 
                             <label className="grid gap-2">
-                              <span className={KICKER}>Passport or DNI <span className="text-[var(--coral)]">*</span></span>
-                              <input required type="text" placeholder={t.yourAnswer} value={p.passportNumber || ""} onChange={(e) => updateParticipant(idx, "passportNumber", e.target.value)} className={FIELD_CLS} />
+                              <span className={KICKER}>
+                                Passport or DNI <span className="text-[var(--coral)]">*</span>
+                              </span>
+                              <input
+                                required
+                                type="text"
+                                placeholder={t.yourAnswer}
+                                value={p.passportNumber || ""}
+                                maxLength={FIELD_MAX.passport}
+                                onChange={(e) =>
+                                  updateParticipant(idx, "passportNumber", e.target.value)
+                                }
+                                className={FIELD_CLS}
+                              />
                             </label>
 
-                            <label className="grid gap-2 sm:col-span-2">
-                              <span className={KICKER}>{t.address} <span className="text-[var(--coral)]">*</span></span>
-                              <input required type="text" placeholder={t.yourAnswer} value={p.address || ""} onChange={(e) => updateParticipant(idx, "address", e.target.value)} className={FIELD_CLS} />
+                            <label className="grid gap-2 min-w-0">
+                              <span className={KICKER}>
+                                {tf.nationality} <span className="text-[var(--coral)]">*</span>
+                              </span>
+                              <CountryField
+                                required
+                                value={p.nationality || ""}
+                                onChange={(v) => updateParticipant(idx, "nationality", v)}
+                                lang={formLang}
+                                className={FIELD_CLS + " cursor-pointer"}
+                              />
                             </label>
+
+                            <label className="grid gap-2 min-w-0">
+                              <span className={KICKER}>
+                                {tf.preferredLanguage}{" "}
+                                <span className="normal-case tracking-normal text-[var(--ink)]/55">
+                                  ({tf.optional})
+                                </span>
+                              </span>
+                              <select
+                                value={p.preferredLanguage || ""}
+                                onChange={(e) =>
+                                  updateParticipant(idx, "preferredLanguage", e.target.value)
+                                }
+                                className={FIELD_CLS + " cursor-pointer w-full min-w-0"}
+                              >
+                                <option value="">—</option>
+                                {PREFERRED_LANGUAGES.map((l) => (
+                                  <option key={l} value={l}>
+                                    {l}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+
+                            <div className="grid gap-2 min-w-0 sm:col-span-2">
+                              <span className={KICKER}>{tf.homeAddress}</span>
+                              <AddressFields
+                                value={p}
+                                onChange={(key, v) =>
+                                  updateParticipant(idx, key, clampTo(v, ADDRESS_MAX[key]))
+                                }
+                                lang={formLang}
+                                required
+                                fieldClassName={FIELD_CLS}
+                                labelClassName={KICKER}
+                                idPrefix={`participant-${idx}`}
+                              />
+                            </div>
 
                             <label className="grid gap-2">
-                              <span className={KICKER}>{t.phoneNumber} <span className="text-[var(--coral)]">*</span></span>
-                              <input required type="tel" placeholder={t.yourAnswer} value={p.phone || ""} onChange={(e) => updateParticipant(idx, "phone", e.target.value)} className={FIELD_CLS} />
+                              <span className={KICKER}>
+                                {t.phoneNumber} <span className="text-[var(--coral)]">*</span>
+                              </span>
+                              <input
+                                required
+                                type="tel"
+                                placeholder={t.yourAnswer}
+                                value={p.phone || ""}
+                                maxLength={FIELD_MAX.phone}
+                                onChange={(e) => updateParticipant(idx, "phone", e.target.value)}
+                                className={FIELD_CLS}
+                              />
                             </label>
 
                             <div className="grid gap-2 sm:col-span-2">
-                              <span className={KICKER}>{t.dateOfBirth} <span className="text-[var(--coral)]">*</span></span>
+                              <span className={KICKER}>
+                                {t.dateOfBirth} <span className="text-[var(--coral)]">*</span>
+                              </span>
                               <div className="grid grid-cols-3 gap-2">
                                 <select
                                   required
                                   value={(p.dob || "").split("-")[2] || ""}
                                   onChange={(e) => {
                                     const parts = (p.dob || "").split("-");
-                                    updateParticipant(idx, "dob", `${parts[0] || "1990"}-${parts[1] || "01"}-${e.target.value.padStart(2, "0")}`);
+                                    updateParticipant(
+                                      idx,
+                                      "dob",
+                                      `${parts[0] || "1990"}-${parts[1] || "01"}-${e.target.value.padStart(2, "0")}`,
+                                    );
                                   }}
                                   className={FIELD_CLS + " text-center cursor-pointer"}
                                 >
                                   <option value="">DAY</option>
-                                  {Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, "0")).map((d) => (
-                                    <option key={d} value={d}>{d}</option>
+                                  {Array.from({ length: 31 }, (_, i) =>
+                                    String(i + 1).padStart(2, "0"),
+                                  ).map((d) => (
+                                    <option key={d} value={d}>
+                                      {d}
+                                    </option>
                                   ))}
                                 </select>
 
@@ -1029,18 +1465,32 @@ function BookingForm() {
                                   value={(p.dob || "").split("-")[1] || ""}
                                   onChange={(e) => {
                                     const parts = (p.dob || "").split("-");
-                                    updateParticipant(idx, "dob", `${parts[0] || "1990"}-${e.target.value.padStart(2, "0")}-${parts[2] || "01"}`);
+                                    updateParticipant(
+                                      idx,
+                                      "dob",
+                                      `${parts[0] || "1990"}-${e.target.value.padStart(2, "0")}-${parts[2] || "01"}`,
+                                    );
                                   }}
                                   className={FIELD_CLS + " text-center cursor-pointer"}
                                 >
                                   <option value="">MONTH</option>
                                   {[
-                                    { num: "01", name: "JAN" }, { num: "02", name: "FEB" }, { num: "03", name: "MAR" },
-                                    { num: "04", name: "APR" }, { num: "05", name: "MAY" }, { num: "06", name: "JUN" },
-                                    { num: "07", name: "JUL" }, { num: "08", name: "AUG" }, { num: "09", name: "SEP" },
-                                    { num: "10", name: "OCT" }, { num: "11", name: "NOV" }, { num: "12", name: "DEC" }
+                                    { num: "01", name: "JAN" },
+                                    { num: "02", name: "FEB" },
+                                    { num: "03", name: "MAR" },
+                                    { num: "04", name: "APR" },
+                                    { num: "05", name: "MAY" },
+                                    { num: "06", name: "JUN" },
+                                    { num: "07", name: "JUL" },
+                                    { num: "08", name: "AUG" },
+                                    { num: "09", name: "SEP" },
+                                    { num: "10", name: "OCT" },
+                                    { num: "11", name: "NOV" },
+                                    { num: "12", name: "DEC" },
                                   ].map((m) => (
-                                    <option key={m.num} value={m.num}>{m.name}</option>
+                                    <option key={m.num} value={m.num}>
+                                      {m.name}
+                                    </option>
                                   ))}
                                 </select>
 
@@ -1049,27 +1499,41 @@ function BookingForm() {
                                   value={(p.dob || "").split("-")[0] || ""}
                                   onChange={(e) => {
                                     const parts = (p.dob || "").split("-");
-                                    updateParticipant(idx, "dob", `${e.target.value}-${parts[1] || "01"}-${parts[2] || "01"}`);
+                                    updateParticipant(
+                                      idx,
+                                      "dob",
+                                      `${e.target.value}-${parts[1] || "01"}-${parts[2] || "01"}`,
+                                    );
                                   }}
                                   className={FIELD_CLS + " text-center cursor-pointer"}
                                 >
                                   <option value="">YEAR</option>
-                                  {Array.from({ length: 80 }, (_, i) => String(2010 - i)).map((y) => (
-                                    <option key={y} value={y}>{y}</option>
-                                  ))}
+                                  {Array.from({ length: 80 }, (_, i) => String(2010 - i)).map(
+                                    (y) => (
+                                      <option key={y} value={y}>
+                                        {y}
+                                      </option>
+                                    ),
+                                  )}
                                 </select>
                               </div>
                             </div>
 
                             <label className="grid gap-2 sm:col-span-2">
                               <span className={KICKER}>{t.notesToOrganizer}</span>
-                              <input type="text" placeholder={t.yourAnswer} value={p.notes || ""} onChange={(e) => updateParticipant(idx, "notes", e.target.value)} className={FIELD_CLS} />
+                              <input
+                                type="text"
+                                placeholder={t.yourAnswer}
+                                value={p.notes || ""}
+                                maxLength={FIELD_MAX.notes}
+                                onChange={(e) => updateParticipant(idx, "notes", e.target.value)}
+                                className={FIELD_CLS}
+                              />
                             </label>
                           </div>
                         </div>
                       </div>
                     ))}
-
                   </div>
                 </div>
               )}
@@ -1085,18 +1549,29 @@ function BookingForm() {
                     )}
                     {availableAddonsList.map((item, i) => {
                       const currentQ = addonQuantities[i] || 0;
-                      const maxQ = Math.max(item.limit != null ? item.limit * travelers : travelers, 5);
+                      const maxQ = Math.max(
+                        item.limit != null ? item.limit * travelers : travelers,
+                        5,
+                      );
                       const cleanSub = item.sub
-                        ? item.sub.replace(new RegExp(`€\\s*${item.price}`, "gi"), "").replace(/^\s*[-–—]\s*/, "").trim()
+                        ? item.sub
+                            .replace(new RegExp(`€\\s*${item.price}`, "gi"), "")
+                            .replace(/^\s*[-–—]\s*/, "")
+                            .trim()
                         : "";
                       return (
-                        <div key={i} className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between border border-[var(--ink)] p-4 bg-[oklch(0.98_0.002_90)]">
+                        <div
+                          key={i}
+                          className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between border border-[var(--ink)] p-4 bg-[oklch(0.98_0.002_90)]"
+                        >
                           <div className="space-y-1 flex-1">
                             <div className="font-bold text-sm md:text-base uppercase tracking-[0.04em]">
                               {item.name || item.title} — {fmt(item.price)}
                             </div>
                             {cleanSub && (
-                              <div className="text-xs text-[var(--ink)]/70 leading-relaxed font-normal">{cleanSub}</div>
+                              <div className="text-xs text-[var(--ink)]/70 leading-relaxed font-normal">
+                                {cleanSub}
+                              </div>
                             )}
                           </div>
                           <div className="flex items-center gap-2">
@@ -1127,7 +1602,111 @@ function BookingForm() {
 
               {/* STEP 4: PAYMENT */}
               {step === 4 && (
-                <div className="animate-in fade-in duration-300">
+                <div className="animate-in fade-in duration-300 grid gap-4">
+                  {/* Form fields 01/12: invoice details (bookings.billing_*) */}
+                  <div className="grid gap-3 border border-[var(--ink)] p-4 bg-[var(--paper)]">
+                    <div className={KICKER}>{tf.invoiceDetails}</div>
+                    <p className="text-xs md:text-sm text-[var(--ink)]/75">{tf.invoiceHint}</p>
+                    <label className="flex items-start gap-2 text-xs font-bold tracking-[0.06em] uppercase leading-snug cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={invoiceDifferent}
+                        onChange={(e) => setInvoiceDifferent(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--coral)]"
+                      />
+                      <span>{tf.invoiceDifferent}</span>
+                    </label>
+                    {invoiceDifferent && (
+                      <div className="grid gap-4 pt-1">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <label className="grid gap-2">
+                            <span className={KICKER}>
+                              {tf.billingName} <span className="text-[var(--coral)]">*</span>
+                            </span>
+                            <input
+                              required
+                              type="text"
+                              autoComplete="organization"
+                              value={billing.billingName || ""}
+                              maxLength={FIELD_MAX.billingName}
+                              onChange={(e) => setBilling((b) => ({ ...b, billingName: e.target.value }))}
+                              className={FIELD_CLS}
+                            />
+                          </label>
+                          <label className="grid gap-2">
+                            <span className={KICKER}>{tf.billingVat}</span>
+                            <input
+                              type="text"
+                              value={billing.billingVatNumber || ""}
+                              maxLength={FIELD_MAX.vat}
+                              onChange={(e) =>
+                                setBilling((b) => ({ ...b, billingVatNumber: e.target.value }))
+                              }
+                              className={FIELD_CLS}
+                            />
+                          </label>
+                        </div>
+                        <AddressFields
+                          value={billingAddress}
+                          onChange={(key, v) =>
+                            setBilling((b) => ({ ...b, [BILLING_KEY[key]]: clampTo(v, ADDRESS_MAX[key]) }))
+                          }
+                          lang={formLang}
+                          required
+                          fieldClassName={FIELD_CLS}
+                          labelClassName={KICKER}
+                          idPrefix="billing"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Form fields 01/12: consents (bookings.terms_accepted_at / privacy_consent_at / newsletter_opt_in) */}
+                  <div
+                    className={`grid gap-3 border p-4 bg-[var(--paper)] ${error === tf.consentsRequired && !consentsOk ? "border-[var(--coral)]" : "border-[var(--ink)]"}`}
+                  >
+                    <div className={KICKER}>{tf.consents}</div>
+                    <label className="flex items-start gap-2 text-xs font-bold tracking-[0.06em] uppercase leading-snug cursor-pointer">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={termsAccepted}
+                        onChange={(e) => setTermsAccepted(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--coral)]"
+                      />
+                      <span>{tf.acceptTerms} *</span>
+                    </label>
+                    <label className="flex items-start gap-2 text-xs font-bold tracking-[0.06em] uppercase leading-snug cursor-pointer">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={privacyConsent}
+                        onChange={(e) => setPrivacyConsent(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--coral)]"
+                      />
+                      <span>
+                        {tf.acceptPrivacy} *{" "}
+                        <a
+                          href={LEGAL_NOTE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline normal-case tracking-normal"
+                        >
+                          ({tf.privacyPolicy})
+                        </a>
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-2 text-xs font-bold tracking-[0.06em] uppercase leading-snug cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={subscribeNewsletter}
+                        onChange={(e) => setSubscribeNewsletter(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--coral)]"
+                      />
+                      <span>{tf.newsletter}</span>
+                    </label>
+                  </div>
+
                   <div className="grid gap-4 border border-[var(--ink)] p-4 bg-[oklch(0.98_0.002_90)]">
                     <div className={KICKER}>{t.paymentMethod}</div>
                     {amountDueEUR <= 0 ? (
@@ -1141,116 +1720,170 @@ function BookingForm() {
                         available. Please contact us directly to complete this booking.
                       </div>
                     ) : (
-                    <>
-                    <div className="grid grid-cols-3 gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod("card")}
-                        className={`p-3 text-xs md:text-sm font-bold uppercase tracking-wider border border-[var(--ink)] cursor-pointer transition-colors ${
-                          paymentMethod === "card" ? "bg-[var(--ink)] text-white" : "bg-[var(--paper)] hover:bg-neutral-100"
-                        }`}
-                      >
-                        Credit / Debit Card
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod("paypal")}
-                        className={`p-3 text-xs md:text-sm font-bold uppercase tracking-wider border border-[var(--ink)] cursor-pointer transition-colors ${
-                          paymentMethod === "paypal" ? "bg-[var(--ink)] text-white" : "bg-[var(--paper)] hover:bg-neutral-100"
-                        }`}
-                      >
-                        PayPal
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod("bank")}
-                        className={`p-3 text-xs md:text-sm font-bold uppercase tracking-wider border border-[var(--ink)] cursor-pointer transition-colors ${
-                          paymentMethod === "bank" ? "bg-[var(--ink)] text-white" : "bg-[var(--paper)] hover:bg-neutral-100"
-                        }`}
-                      >
-                        Bank Transfer
-                      </button>
-                    </div>
-
-                    {(paymentMethod === "paypal" || paymentMethod === "card") && (
-                      <div className="pt-3 space-y-3">
-                        <p className="text-xs md:text-sm text-[var(--ink)]/85">
-                          {paymentMethod === "card"
-                            ? "Pay securely by card — no PayPal account required. Processed by PayPal."
-                            : "You'll be redirected to PayPal to complete your payment securely."}
-                        </p>
-                        {mounted ? (
-                          <PayPalButtons
-                            fundingSource={paymentMethod === "card" ? FUNDING.CARD : FUNDING.PAYPAL}
-                            style={{ layout: "horizontal", height: 45 }}
-                            disabled={submitting}
-                            forceReRender={[amountDueEUR, travelers, selectedPackage?.id, appliedDiscountCode, paymentMethod]}
-                            createOrder={async () => {
-                              setError(null);
-                              setSubmitting(true);
-                              try {
-                                const booking = await createBooking(buildBookingPayload(paymentMethod));
-                                if (!booking.paypalOrderId) {
-                                  throw new Error("Payment service unavailable. Please try bank transfer.");
-                                }
-                                return booking.paypalOrderId;
-                              } catch (err) {
-                                setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
-                                setSubmitting(false);
-                                throw err;
-                              }
-                            }}
-                            onApprove={async (data, actions) => {
-                              try {
-                                await confirmPaypalOrder(data.orderID);
-                                setSubmitted(true);
-                                window.scrollTo({ top: 0, behavior: "smooth" });
-                              } catch (err) {
-                                const message = err instanceof Error ? err.message : "Payment confirmation failed.";
-                                if (message.startsWith("INSTRUMENT_DECLINED")) {
-                                  // PayPal declined this specific funding source — send the buyer
-                                  // back into the PayPal flow to pick a different card/balance,
-                                  // per PayPal's own guidance, instead of dead-ending on an error.
-                                  setError(message.replace(/^INSTRUMENT_DECLINED:\s*/, ""));
-                                  actions.restart();
-                                  return;
-                                }
-                                setError(message);
-                              } finally {
-                                setSubmitting(false);
-                              }
-                            }}
-                            onCancel={() => setSubmitting(false)}
-                            onError={() => {
-                              // createOrder already set the specific reason (e.g. PayPal unreachable);
-                              // PayPal then calls onError too — don't overwrite it with the generic text.
-                              setError((prev) => prev ?? "Payment failed. Please try again.");
-                              setSubmitting(false);
-                            }}
-                          />
+                      <>
+                        {availableMethods.length === 0 ? (
+                          <div className="p-4 border border-[var(--coral)] bg-[var(--paper)] text-sm text-[var(--coral)] font-bold">
+                            Online payment isn't available right now. Please contact us to complete
+                            this booking.
+                          </div>
                         ) : (
-                          <div className="h-[45px] flex items-center justify-center border border-[var(--ink)]/20 text-xs text-[var(--ink)]/50">
-                            Loading payment options…
+                          <div
+                            className="grid gap-3"
+                            style={{ gridTemplateColumns: `repeat(${availableMethods.length}, minmax(0, 1fr))` }}
+                          >
+                            {availableMethods.map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setPaymentMethod(m)}
+                                className={`p-3 text-xs md:text-sm font-bold uppercase tracking-wider border border-[var(--ink)] cursor-pointer transition-colors ${
+                                  paymentMethod === m
+                                    ? "bg-[var(--ink)] text-white"
+                                    : "bg-[var(--paper)] hover:bg-neutral-100"
+                                }`}
+                              >
+                                {m === "card" ? "Credit / Debit Card" : m === "paypal" ? "PayPal" : "Bank Transfer"}
+                              </button>
+                            ))}
                           </div>
                         )}
-                      </div>
-                    )}
 
-                    {paymentMethod === "bank" && (
-                      <div className="pt-3 p-4 bg-[var(--paper)] border border-[var(--ink)] space-y-2 text-xs md:text-sm font-mono">
-                        <div className="font-bold uppercase text-[var(--coral)] border-b border-[var(--ink)]/20 pb-2">
-                          Bank Account Details for Wire Transfer
-                        </div>
-                        <div><span className="font-bold">Account Holder:</span> {bankSettings?.bankAccountHolder || bankSettings?.account_holder || "Artchitectours SL"}</div>
-                        <div><span className="font-bold">IBAN:</span> {bankSettings?.bankIban || bankSettings?.iban || "ES89 2100 0000 0000 0000 0000"}</div>
-                        <div><span className="font-bold">BIC / SWIFT:</span> {bankSettings?.bankSwift || bankSettings?.swift_bic || "ESBBESMMXXX"}</div>
-                        <div><span className="font-bold">Bank Name:</span> {bankSettings?.bankName || bankSettings?.bank_name || "CaixaBank"}</div>
-                        <p className="text-[var(--ink)]/85 text-xs md:text-sm leading-relaxed pt-2 border-t border-gray-200 font-medium">
-                          We'll email wire instructions and a booking reference after you submit. Your spot is held for 48 hours pending transfer confirmation.
-                        </p>
-                      </div>
-                    )}
-                    </>
+                        {methodAvailable && (paymentMethod === "paypal" || paymentMethod === "card") && (
+                          <div className="pt-3 space-y-3">
+                            <p className="text-xs md:text-sm text-[var(--ink)]/85">
+                              {paymentMethod === "card"
+                                ? "Pay securely by card — no PayPal account required. Processed by PayPal."
+                                : "You'll be redirected to PayPal to complete your payment securely."}
+                            </p>
+                            {!consentsOk && (
+                              <p className="text-xs font-bold text-[var(--coral)]">{tf.consentsRequired}</p>
+                            )}
+                            {mounted ? (
+                              <PayPalButtons
+                                fundingSource={
+                                  paymentMethod === "card" ? FUNDING.CARD : FUNDING.PAYPAL
+                                }
+                                style={{ layout: "horizontal", height: 45 }}
+                                disabled={submitting || !consentsOk}
+                                forceReRender={[
+                                  consentsOk,
+                                  amountDueEUR,
+                                  travelers,
+                                  selectedPackage?.id,
+                                  appliedDiscountCode,
+                                  paymentMethod,
+                                ]}
+                                createOrder={async () => {
+                                  setError(null);
+                                  if (!consentsOk) {
+                                    setError(tf.consentsRequired);
+                                    throw new Error(tf.consentsRequired);
+                                  }
+                                  setSubmitting(true);
+                                  try {
+                                    const booking = await createBooking(
+                                      buildBookingPayload(paymentMethod),
+                                    );
+                                    if (!booking.paypalOrderId) {
+                                      throw new Error(
+                                        "Payment service unavailable. Please try bank transfer.",
+                                      );
+                                    }
+                                    return booking.paypalOrderId;
+                                  } catch (err) {
+                                    setError(
+                                      friendlyError(err, "Something went wrong. Please try again."),
+                                    );
+                                    setSubmitting(false);
+                                    throw err;
+                                  }
+                                }}
+                                onApprove={async (data, actions) => {
+                                  try {
+                                    await confirmPaypalOrder(data.orderID);
+                                    setSubmitted(true);
+                                    scrollPageToTop();
+                                  } catch (err) {
+                                    const message =
+                                      err instanceof Error
+                                        ? err.message
+                                        : "Payment confirmation failed.";
+                                    if (message.startsWith("INSTRUMENT_DECLINED")) {
+                                      // PayPal declined this specific funding source — send the buyer
+                                      // back into the PayPal flow to pick a different card/balance,
+                                      // per PayPal's own guidance, instead of dead-ending on an error.
+                                      setError(message.replace(/^INSTRUMENT_DECLINED:\s*/, ""));
+                                      actions.restart();
+                                      return;
+                                    }
+                                    setError(friendlyError(err, "Payment confirmation failed."));
+                                  } finally {
+                                    setSubmitting(false);
+                                  }
+                                }}
+                                onCancel={() => setSubmitting(false)}
+                                onError={() => {
+                                  // createOrder already set the specific reason (e.g. PayPal unreachable);
+                                  // PayPal then calls onError too — don't overwrite it with the generic text.
+                                  setError((prev) => prev ?? "Payment failed. Please try again.");
+                                  setSubmitting(false);
+                                }}
+                              />
+                            ) : (
+                              <div className="h-[45px] flex items-center justify-center border border-[var(--ink)]/20 text-xs text-[var(--ink)]/50">
+                                Loading payment options…
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {methodAvailable && paymentMethod === "bank" && (
+                          <div className="pt-3 p-4 bg-[var(--paper)] border border-[var(--ink)] space-y-2 text-xs md:text-sm font-mono">
+                            <div className="font-bold uppercase text-[var(--coral)] border-b border-[var(--ink)]/20 pb-2">
+                              Bank Account Details for Wire Transfer
+                            </div>
+                            {/* Bank details come only from Admin → Payments → Payment methods —
+                                never a hardcoded fallback account. */}
+                            {paymentMethods?.bank_details_configured ? (
+                              <>
+                                <div>
+                                  <span className="font-bold">Account Holder:</span>{" "}
+                                  {paymentMethods.bank_account_holder}
+                                </div>
+                                <div>
+                                  <span className="font-bold">IBAN:</span>{" "}
+                                  <span className="break-all">{paymentMethods.bank_iban}</span>
+                                </div>
+                                {paymentMethods.bank_swift && (
+                                  <div>
+                                    <span className="font-bold">BIC / SWIFT:</span>{" "}
+                                    {paymentMethods.bank_swift}
+                                  </div>
+                                )}
+                                {paymentMethods.bank_name && (
+                                  <div>
+                                    <span className="font-bold">Bank Name:</span>{" "}
+                                    {paymentMethods.bank_name}
+                                  </div>
+                                )}
+                                {paymentMethods.bank_transfer_instructions && (
+                                  <p className="whitespace-pre-line pt-1">
+                                    {paymentMethods.bank_transfer_instructions}
+                                  </p>
+                                )}
+                              </>
+                            ) : (
+                              <p className="font-bold">
+                                Our team will send you the bank transfer details by email.
+                              </p>
+                            )}
+                            <p className="text-[var(--ink)]/85 text-xs md:text-sm leading-relaxed pt-2 border-t border-gray-200 font-medium">
+                              We'll email wire instructions and a booking reference after you
+                              submit. Your spot is held for 48 hours pending transfer confirmation.
+                            </p>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -1259,12 +1892,14 @@ function BookingForm() {
               {/* DISCOUNT CODE BOX (LEFT COLUMN) */}
               <div className="border border-[var(--ink)] bg-[oklch(0.98_0.002_90)] p-4 space-y-3 shadow-sm">
                 <div className="flex items-center justify-between">
-                  <span className={KICKER}>
-                    🎟️ {t.discountCode}
+                  <span className={`${KICKER} inline-flex items-center gap-1.5`}>
+                    <Ticket className="w-4 h-4" aria-hidden="true" />
+                    {t.discountCode}
                   </span>
                   {appliedDiscountCode && (
-                    <span className="text-[10px] bg-emerald-700 text-white px-2.5 py-0.5 font-bold uppercase tracking-wide">
-                      ✓ {appliedDiscountCode} (-{fmt(discountApplied)})
+                    <span className="text-[10px] bg-emerald-700 text-white px-2.5 py-0.5 font-bold uppercase tracking-wide inline-flex items-center gap-1">
+                      <Check className="w-3 h-3" strokeWidth={3} aria-hidden="true" />
+                      {appliedDiscountCode} (-{fmt(discountApplied)})
                     </span>
                   )}
                 </div>
@@ -1281,7 +1916,9 @@ function BookingForm() {
                         handleApplyDiscount();
                       }
                     }}
-                    className={FIELD_CLS + " flex-1 py-2 text-xs md:text-sm uppercase font-mono font-bold"}
+                    className={
+                      FIELD_CLS + " flex-1 py-2 text-xs md:text-sm uppercase font-mono font-bold"
+                    }
                   />
                   <button
                     type="button"
@@ -1307,7 +1944,9 @@ function BookingForm() {
               </div>
 
               {error && (
-                <div className="text-xs text-red-600 border border-red-600 px-3 py-2 uppercase font-bold">{error}</div>
+                <div className="text-xs text-red-600 border border-red-600 px-3 py-2 uppercase font-bold">
+                  {error}
+                </div>
               )}
 
               <div className="flex gap-4 items-center">
@@ -1317,6 +1956,8 @@ function BookingForm() {
                     setError(null);
                     if (step > 1) {
                       setStep((s) => (s - 1) as 1 | 2 | 3 | 4);
+                      // Back also starts at the top of the previous step (client 25/11 #2.14).
+                      scrollPageToTop();
                     } else {
                       if (typeof window !== "undefined" && window.history.state?.idx > 0) {
                         router.history.back();
@@ -1329,13 +1970,17 @@ function BookingForm() {
                 >
                   {t.back}
                 </button>
-                {!(step === 4 && (paymentMethod === "paypal" || paymentMethod === "card")) && (
+                {!(
+                  step === 4 &&
+                  (!methodAvailable || paymentMethod === "paypal" || paymentMethod === "card")
+                ) && (
                   <button
                     type="submit"
                     disabled={submitting}
                     className="bg-[var(--ink)] text-[var(--paper)] px-8 py-3.5 text-sm uppercase font-bold tracking-[0.15em] border border-[var(--ink)] hover:bg-neutral-800 transition-colors cursor-pointer"
                   >
-                    {submitting ? "Sending..." : step < 4 ? t.continue : t.confirmBooking} {!submitting && <span aria-hidden>→</span>}
+                    {submitting ? "Sending..." : step < 4 ? t.continue : t.confirmBooking}{" "}
+                    {!submitting && <span aria-hidden>→</span>}
                   </button>
                 )}
               </div>
@@ -1371,7 +2016,9 @@ function BookingForm() {
                 className="border border-[var(--ink)] bg-[var(--paper)] px-2.5 py-1 text-xs font-bold uppercase cursor-pointer"
               >
                 {CURRENCIES.map((c) => (
-                  <option key={c.code} value={c.code}>{c.flag} {c.code}</option>
+                  <option key={c.code} value={c.code}>
+                    {c.symbol} {c.code}
+                  </option>
                 ))}
               </select>
             </div>
@@ -1379,13 +2026,17 @@ function BookingForm() {
             {departure && (
               <div className="inline-flex items-center gap-2 w-fit bg-[var(--paleblue)] border border-[var(--ink)] px-2.5 py-1">
                 <span className={KICKER}>Departure</span>
-                <span className="text-xs font-bold uppercase">{formatDepartureDate(departure.date)}</span>
+                <span className="text-xs font-bold uppercase">
+                  {formatDepartureDate(departure.date)}
+                </span>
               </div>
             )}
 
             <div className="flex justify-between items-end border-b border-[var(--ink)] pb-2.5">
               <div className={KICKER}>Travelers x {travelers}</div>
-              <div className="text-sm md:text-base font-bold uppercase">{fmt(basePriceEUR * travelers)}</div>
+              <div className="text-sm md:text-base font-bold uppercase">
+                {fmt(basePriceEUR * travelers)}
+              </div>
             </div>
 
             {selectedAddons.length > 0 && (
@@ -1393,7 +2044,9 @@ function BookingForm() {
                 <div className={KICKER}>Add-ons</div>
                 {selectedAddons.map((a, i) => (
                   <div key={i} className="flex justify-between items-start text-xs font-medium">
-                    <span>{a.name} (x{a.quantity})</span>
+                    <span>
+                      {a.name} (x{a.quantity})
+                    </span>
                     <span className="font-bold">{fmt((a.price ?? 0) * a.quantity)}</span>
                   </div>
                 ))}
@@ -1415,7 +2068,9 @@ function BookingForm() {
             <div className="flex justify-between items-end bg-[var(--ink)] text-[var(--paper)] p-3.5 mt-1">
               <div className="text-xs tracking-[0.14em] uppercase flex items-center gap-2 font-bold">
                 {t.dueAtBooking}
-                <span className="w-3.5 h-3.5 rounded-full border border-[var(--paper)] inline-flex items-center justify-center text-[9px]">i</span>
+                <span className="w-3.5 h-3.5 rounded-full border border-[var(--paper)] inline-flex items-center justify-center text-[9px]">
+                  i
+                </span>
               </div>
               <div className="text-xl md:text-2xl font-extrabold uppercase">
                 {fmt(amountDueEUR)}

@@ -53,6 +53,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
   --color-coral: var(--coral);
   --color-coral-foreground: var(--coral-foreground);
+  --color-coral-ink: var(--coral-ink);
   --color-paleblue: var(--paleblue);
   --color-ink: var(--ink);
   --color-paper: var(--paper);
@@ -63,11 +64,19 @@
 :root {
   --radius: 0rem;
   /* Paper / ink */
-  --paper: oklch(0.985 0.004 90);            /* warm off-white */
-  --ink: oklch(0.14 0 0);                    /* near black */
-  --coral: oklch(0.68 0.19 32);              /* coral / red-orange */
-  --coral-foreground: oklch(0.985 0.004 90);
-  --paleblue: oklch(0.90 0.04 235);          /* pale blue nav highlight */
+  --paper: oklch(0.985 0.004 90); /* warm off-white */
+  --ink: oklch(0.14 0 0); /* near black */
+  --coral: oklch(0.68 0.19 32); /* coral / red-orange */
+  /* SEO-13 / WCAG 1.4.3: white on coral measured 2.99:1, so text ON coral is ink
+     (about 7:1) and coral used AS text is the darker --coral-ink (about 5.5:1 on paper). */
+  --coral-foreground: var(--ink);
+  --coral-ink: #c0392b;
+  --paleblue: oklch(0.9 0.04 235); /* pale blue nav highlight */
+  /* Trip-type colours (client 02/11 #16) — map dots, tags and card banners. */
+  --tag-open: var(--coral);
+  --tag-past: #525252;
+  --tag-catalogue: #2563eb;
+  --tag-customize: #047857;
 
   --background: var(--paper);
   --foreground: var(--ink);
@@ -151,7 +160,12 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  h1, h2, h3, h4, h5, h6 {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
     font-family: var(--font-mono);
     letter-spacing: -0.01em;
   }
@@ -166,8 +180,12 @@ html {
 
 /* ---------- Marquee ---------- */
 @keyframes marquee {
-  from { transform: translateX(0); }
-  to   { transform: translateX(-50%); }
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
 }
 @utility marquee-track {
   animation: marquee 60s linear infinite;
@@ -190,8 +208,14 @@ html {
 
 /* ---------- Hero image swap (hover a day → preview) ---------- */
 @keyframes hero-fade-in {
-  from { opacity: 0; transform: scale(1.04); }
-  to   { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 @utility hero-fade {
   animation: hero-fade-in 500ms ease-out;
@@ -199,8 +223,14 @@ html {
 
 /* ---------- Reviews carousel rotation ---------- */
 @keyframes reviews-fade-in {
-  from { opacity: 0; transform: translateX(12px); }
-  to   { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 @utility reviews-fade {
   animation: reviews-fade-in 500ms ease-out;
@@ -230,11 +260,17 @@ html {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
-  transition: transform 180ms ease, background 180ms ease, color 180ms ease;
+  transition:
+    transform 180ms ease,
+    background 180ms ease,
+    color 180ms ease;
   cursor: pointer;
 }
 @utility btn-coral-hover {
-  &:hover { background: var(--ink); color: var(--paper); }
+  &:hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
 }
 
 /* ---------- Vertical tab ---------- */
@@ -270,3 +306,78 @@ html {
   font-size: 14px;
 }
 
+/* Admin rich text ("About this trip", custom paragraphs): keep the editor's
+   formatting readable — paragraphs, lists, links, emphasis. */
+.rich-text > * + * {
+  margin-top: 0.75em;
+}
+.rich-text ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.rich-text ol {
+  list-style: decimal;
+  padding-left: 1.4em;
+}
+.rich-text li + li {
+  margin-top: 0.25em;
+}
+.rich-text a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 700;
+}
+.rich-text a:hover {
+  color: var(--coral-ink);
+}
+.rich-text h3,
+.rich-text h4 {
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.rich-text blockquote {
+  border-left: 3px solid var(--coral);
+  padding-left: 0.9em;
+}
+.rich-text strong,
+.rich-text b {
+  font-weight: 800;
+}
+.rich-text u {
+  text-underline-offset: 3px;
+}
+
+
+/* ---------- Colour palettes (client comments 27/10 #2.1) ----------
+   Chosen in Admin → Content → Global Header → Colour palette (or previewed
+   with ?palette=soft|terracotta|stone). "classic" is the original bright
+   palette. Every colour is a token, so one switch recolours buttons, bars,
+   tags, map dots and tabs. Text on --coral is always --ink (AA ≥ 5.5:1). */
+:root[data-palette="soft"] {
+  --coral: #e9967f;
+  --coral-ink: #a4472f;
+  --paleblue: #eee7db;
+  --tag-open: #cd6e4e;
+  --tag-past: #6b6762;
+  --tag-catalogue: #4f6f8a;
+  --tag-customize: #5c7a5e;
+}
+:root[data-palette="terracotta"] {
+  --coral: #d17a5a;
+  --coral-ink: #934127;
+  --paleblue: #e2e7ea;
+  --tag-open: #c66a4b;
+  --tag-past: #666b70;
+  --tag-catalogue: #466a82;
+  --tag-customize: #5f7d5b;
+}
+:root[data-palette="stone"] {
+  --coral: #cf7f62;
+  --coral-ink: #8b3b25;
+  --paleblue: #e9e5de;
+  --tag-open: #b85a40;
+  --tag-past: #6a665f;
+  --tag-catalogue: #526b78;
+  --tag-customize: #66744f;
+}

@@ -1,86 +1,103 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { cmsLang } from "@/lib/i18n";
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { PageFrame } from "@/components/site/PageFrame";
-import { fetchCmsPage, getCmsSection, type CmsPage } from "@/lib/api";
+import { buildHead, privateHead } from "@/lib/seo";
+import { fetchCmsPage, getCmsSection } from "@/lib/api";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 
+/**
+ * CMS pages that are the content of other site pages (Admin → Content) or
+ * internal data (Admin → SEO, URL redirects): never rendered as /pages/{slug}.
+ */
+const RESERVED_SLUGS = new Set([
+  "home",
+  "trips",
+  "club",
+  "services",
+  "about",
+  "contact",
+  "global-header",
+  "global-footer",
+  "calendar",
+  "discounts",
+  "tailor-made",
+  "workshops",
+  "talks",
+  "csr",
+  "events",
+  "tour-packages",
+  "seo",
+  "url-redirects",
+]);
+
+function slugTitle(slug: string): string {
+  return slug.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export const Route = createFileRoute("/pages/$slug")({
-  head: () => ({
-    meta: [
-      { title: "Artchitectours — Viajes Arquitectónicos y Rutas Guiadas" },
-    ],
-  }),
+  // Client feedback 05/12 #16: the page is loaded on the server, so its HTML
+  // has the real content and its own title/description (and the Admin → SEO
+  // override of /pages/{slug}) and it can be indexed. An unknown slug is a
+  // real 404 (the content used to be fetched in the browser behind a spinner).
+  loader: async ({ params }) => {
+    const slug = (params.slug || "").trim();
+    if (!slug || RESERVED_SLUGS.has(slug.toLowerCase())) throw notFound();
+    const page = await fetchCmsPage(slug, cmsLang()).catch(() => undefined);
+    if (!page) throw notFound();
+    return { page, slug };
+  },
+  head: ({ loaderData }) => {
+    if (!loaderData) return privateHead("Page not found");
+    const { page, slug } = loaderData;
+    const hero = getCmsSection(page, "hero");
+    const main = getCmsSection(page, "main_content");
+    const title = hero?.title?.trim() || page.title?.trim() || slugTitle(slug);
+    return buildHead({
+      title,
+      description: hero?.subtitle?.trim() || main?.body?.trim() || undefined,
+      path: `/pages/${slug}`,
+      image: hero?.imageUrl || main?.imageUrl || undefined,
+      imageAlt: title,
+    });
+  },
   component: DynamicCmsPage,
+  notFoundComponent: CmsPageNotFound,
 });
 
+function CmsPageNotFound() {
+  return (
+    <PageFrame marquee="paper">
+      <div className="flex-1 flex items-center justify-center min-h-[60vh] p-8">
+        <div className="max-w-md w-full text-center space-y-6 border-2 border-[var(--ink)] bg-[var(--paper)] p-8 shadow-[4px_4px_0_0_var(--ink)]">
+          <h1 className="text-4xl font-black uppercase tracking-tight">404</h1>
+          <p className="text-lg font-bold">Page Not Found</p>
+          <p className="text-sm text-neutral-600">
+            This page could not be found or is no longer published.
+          </p>
+          <div className="pt-2">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--coral)] text-[var(--paper)] font-extrabold uppercase text-sm border border-[var(--ink)] shadow-[2px_2px_0_0_var(--ink)] hover:-translate-y-0.5 transition-transform"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Return to Home
+            </Link>
+          </div>
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
+
 function DynamicCmsPage() {
-  const { slug } = Route.useParams();
-  const [lang, setLang] = useState("ESP");
-  const [page, setPage] = useState<CmsPage | null | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const match = document.cookie.match(/trips_lang=([^;]+)/);
-    if (match) setLang(match[1]);
-  }, []);
-
-  useEffect(() => {
-    setLoading(true);
-    fetchCmsPage(slug, lang)
-      .then((data) => {
-        setPage(data ?? null);
-      })
-      .catch(() => {
-        setPage(null);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, [slug, lang]);
-
-  if (loading) {
-    return (
-      <PageFrame marquee="paper">
-        <div className="flex-1 flex items-center justify-center min-h-[50vh] p-8">
-          <div className="text-center space-y-4">
-            <div className="inline-block w-8 h-8 border-4 border-[var(--ink)] border-t-transparent rounded-full animate-spin" />
-            <p className="text-sm font-bold uppercase tracking-widest text-neutral-500">Cargando contenido de la página…</p>
-          </div>
-        </div>
-      </PageFrame>
-    );
-  }
-
-  if (!page) {
-    return (
-      <PageFrame marquee="paper">
-        <div className="flex-1 flex items-center justify-center min-h-[60vh] p-8">
-          <div className="max-w-md w-full text-center space-y-6 border-2 border-[var(--ink)] bg-[var(--paper)] p-8 shadow-[4px_4px_0_0_var(--ink)]">
-            <h1 className="text-4xl font-black uppercase tracking-tight">404</h1>
-            <p className="text-lg font-bold">Página No Encontrada</p>
-            <p className="text-sm text-neutral-600">
-              La página <code className="bg-neutral-200 px-1 py-0.5 rounded font-mono">/pages/{slug}</code> no existe o aún se está publicando.
-            </p>
-            <div className="pt-2">
-              <Link
-                to="/"
-                className="inline-flex items-center gap-2 px-6 py-3 bg-[var(--coral)] text-[var(--paper)] font-extrabold uppercase text-sm border border-[var(--ink)] shadow-[2px_2px_0_0_var(--ink)] hover:-translate-y-0.5 transition-transform"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                Volver al Inicio
-              </Link>
-            </div>
-          </div>
-        </div>
-      </PageFrame>
-    );
-  }
+  const { page, slug } = Route.useLoaderData();
 
   const heroSec = getCmsSection(page, "hero");
   const mainSec = getCmsSection(page, "main_content");
   const gallerySec = getCmsSection(page, "gallery");
   const ctaSec = getCmsSection(page, "cta");
 
+  // Filter remaining custom sections that are not standard hero/main/gallery/cta
   const otherSections = page.sections.filter(
     (s) => !["hero", "main_content", "gallery", "cta"].includes(s.sectionKey)
   );
@@ -90,8 +107,8 @@ function DynamicCmsPage() {
       {/* Hero Banner */}
       <section className="bg-[var(--ink)] text-[var(--paper)] px-6 md:px-12 py-12 md:py-16 border-b border-[var(--ink)]">
         <div className="max-w-5xl mx-auto space-y-4">
-          <div className="text-xs md:text-sm font-bold uppercase tracking-widest text-[#f05d3b]">
-            Artchitectours · Páginas Especiales
+          <div className="text-xs md:text-sm font-bold uppercase tracking-widest text-[var(--coral)]">
+            Artchitectours · Special Pages
           </div>
           <h1 className="text-3xl md:text-5xl lg:text-6xl font-black uppercase tracking-tight leading-tight">
             {heroSec?.title || page.title || slug}
@@ -178,7 +195,7 @@ function DynamicCmsPage() {
                     />
                   )}
                   {card.subtitle && (
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#f05d3b]">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--coral)]">
                       {card.subtitle}
                     </span>
                   )}
@@ -196,9 +213,9 @@ function DynamicCmsPage() {
                     <div className="pt-2">
                       <Link
                         to={card.linkUrl}
-                        className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[var(--ink)] hover:text-[#f05d3b] transition-colors"
+                        className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[var(--ink)] hover:text-[var(--coral)] transition-colors"
                       >
-                        Explorar <ArrowUpRight className="w-4 h-4" />
+                        Explore <ArrowUpRight className="w-4 h-4" />
                       </Link>
                     </div>
                   )}
