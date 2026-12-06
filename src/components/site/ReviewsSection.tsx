@@ -1,46 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Star, ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { Star, Pause, Play } from "lucide-react";
 import { fetchReviews, fetchReviewsSummary, type ReviewsSummary, type SiteReview } from "@/lib/api";
 import { subscribeRealtime } from "@/lib/realtime";
-import { getSiteLang, t, tf } from "@/lib/i18n";
+import { t, tf } from "@/lib/i18n";
 
 /** Kept for older imports. */
 export type Review = { q: string; a: string };
 
 const ROTATE_MS = 6000;
 const CLAMP_CHARS = 420;
-const EN_MONTHS = [
-  "january",
-  "february",
-  "march",
-  "april",
-  "may",
-  "june",
-  "july",
-  "august",
-  "september",
-  "october",
-  "november",
-  "december",
-];
-
-/** The admin's month picker and Google reviews give English month names;
- *  show them in the site's language ("March" → "Marzo" / "Mars"). */
-function localMonth(month?: string | null): string {
-  const raw = (month || "").trim();
-  const index = EN_MONTHS.indexOf(raw.toLowerCase());
-  const lang = getSiteLang();
-  if (index < 0 || lang === "en") return raw;
-  try {
-    const name = new Intl.DateTimeFormat(lang, { month: "long", timeZone: "UTC" }).format(
-      new Date(Date.UTC(2000, index, 1)),
-    );
-    return name.charAt(0).toUpperCase() + name.slice(1);
-  } catch {
-    return raw;
-  }
-}
-
 function byline(r: SiteReview): { name: string; meta: string } {
   let name = r.authorName?.trim() || "";
   // Anonymous Google reviewers come as "Google user" / "A Google user".
@@ -48,13 +16,11 @@ function byline(r: SiteReview): { name: string; meta: string } {
     name = t("reviews.googleUser", "Google user");
   }
   const trip = (r.tripTitle || "").trim();
-  const when = [localMonth(r.month), r.year && r.year > 0 ? r.year : null]
-    .filter(Boolean)
-    .join(" ");
+  // No review date (client 06/12: "travel reviews without dates") — the API
+  // still sends month / year, they only order the list.
   const meta = [
     r.location,
     trip,
-    when,
     r.source === "google" ? t("reviews.googleReview", "Google review") : null,
   ]
     .filter((x) => x && String(x).trim())
@@ -67,11 +33,15 @@ function byline(r: SiteReview): { name: string; meta: string } {
  * Shows every review the API returns, in the API's order — no cap, no
  * re-sorting here: the reviews entered in Admin → Content → Reviews and the
  * live Google reviews come as one list, newest first by real review date (or
- * the admin's manual order, Admin → Company & email settings). Google reviews
- * carry their Google date and a "Google review" label; the box above shows
- * Google's real rating and total. Arrows, dots / progress, swipe on touch
- * screens, autoplay that pauses on hover/focus (and a pause button). Long
- * reviews are clamped with "Read more" so the row never jumps in height.
+ * the admin's manual order, Admin → Company & email settings). Since 06/12
+ * (client: "only travel reviews without dates, carousel standalone without
+ * navigation arrows") the cards show no date, and the carousel runs on its
+ * own: no arrows, dots or counter — autoplay that pauses on hover/focus, a
+ * pause button (moving content must be stoppable) and a thin progress line;
+ * swipe still works on touch screens and the arrow keys when it has focus.
+ * The box above shows the overall rating: Google's live figures, else the
+ * About page "Google reviews box" (4.9 / 38). Long reviews are clamped with
+ * "Read more" so the row never jumps in height.
  */
 export function ReviewsSection() {
   const [reviews, setReviews] = useState<SiteReview[]>([]);
@@ -101,6 +71,13 @@ export function ReviewsSection() {
     return first ? first.offsetWidth : 0;
   };
 
+  // Without arrows the carousel only moves by itself (or by swipe / keys), so
+  // it also rotates for "reduce motion" users — with jumps instead of a
+  // smooth slide.
+  const reduceMotion = () =>
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+
   const scrollToIndex = (i: number) => {
     const track = trackRef.current;
     if (!track || reviews.length === 0) return;
@@ -108,27 +85,42 @@ export function ReviewsSection() {
     const maxScroll = track.scrollWidth - track.clientWidth;
     const index = ((i % reviews.length) + reviews.length) % reviews.length;
     const target = index * step;
-    track.scrollTo({ left: target > maxScroll + 2 ? 0 : target, behavior: "smooth" });
+    track.scrollTo({
+      left: target > maxScroll + 2 ? 0 : target,
+      behavior: reduceMotion() ? "instant" : "smooth",
+    });
   };
+
+  // How much of the row has been seen (progress line) and whether there is
+  // anything to scroll at all (no bar and no autoplay when every card fits).
+  const [view, setView] = useState({ fill: 0, scrollable: false });
 
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
+    const measure = () => {
+      const width = track.scrollWidth;
+      setView({
+        fill: width ? Math.min(1, (track.scrollLeft + track.clientWidth) / width) : 1,
+        scrollable: width > track.clientWidth + 4,
+      });
+    };
     const onScroll = () => {
       const step = cardStep();
       if (step) setCurrent(Math.round(track.scrollLeft / step));
+      measure();
     };
+    measure();
     track.addEventListener("scroll", onScroll, { passive: true });
-    return () => track.removeEventListener("scroll", onScroll);
+    window.addEventListener("resize", measure);
+    return () => {
+      track.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", measure);
+    };
   }, [reviews.length]);
 
   useEffect(() => {
-    if (paused || reviews.length < 2) return;
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    )
-      return;
+    if (paused || reviews.length < 2 || !view.scrollable) return;
     const id = setInterval(() => {
       const track = trackRef.current;
       if (!track) return;
@@ -137,7 +129,7 @@ export function ReviewsSection() {
     }, ROTATE_MS);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paused, reviews.length, current]);
+  }, [paused, reviews.length, current, view.scrollable]);
 
   if (reviews.length === 0) return null;
   // The real Google figures (not the number of reviews shown on this page:
@@ -145,7 +137,6 @@ export function ReviewsSection() {
   const rating = summary?.rating ?? null;
   const total = summary?.total ?? null;
   const ratingLabel = rating ? rating.toFixed(1) : null;
-  const showDots = reviews.length <= 16;
 
   return (
     <section id="reviews" className="scroll-mt-14 border-b border-[var(--ink)]">
@@ -300,70 +291,22 @@ export function ReviewsSection() {
           })}
         </div>
       </div>
-      {reviews.length > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 md:px-10 py-4 border-t border-[var(--ink)]">
-          <span
-            className="text-xs md:text-sm font-mono font-bold tracking-[0.14em] uppercase"
-            aria-live="polite"
-          >
-            {String(Math.min(current + 1, reviews.length)).padStart(2, "0")} /{" "}
-            {String(reviews.length).padStart(2, "0")}
-          </span>
-          {showDots ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {reviews.map((r, i) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  aria-label={tf("reviews.goTo", { n: i + 1 })}
-                  aria-current={i === current ? "true" : undefined}
-                  onClick={() => scrollToIndex(i)}
-                  className="p-1.5"
-                >
-                  <span
-                    className={`block h-1.5 rounded-full transition-all ${
-                      i === current ? "w-6 bg-[var(--coral)]" : "w-2 bg-[var(--ink)]/30"
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="flex-1 h-1 bg-[var(--ink)]/15 max-w-md" aria-hidden>
-              <div
-                className="h-full bg-[var(--coral)] transition-all duration-500"
-                style={{
-                  width: `${((Math.min(current, reviews.length - 1) + 1) / reviews.length) * 100}%`,
-                }}
-              />
-            </div>
-          )}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              aria-label={userPaused ? t("reviews.play") : t("reviews.pause")}
-              onClick={() => setUserPaused((v) => !v)}
-              className="w-10 h-10 flex items-center justify-center rounded-full border border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--coral)] transition-colors"
-            >
-              {userPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              aria-label={t("reviews.prev")}
-              onClick={() => scrollToIndex(current - 1)}
-              className="w-10 h-10 flex items-center justify-center rounded-full border border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--coral)] transition-colors"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              aria-label={t("reviews.next")}
-              onClick={() => scrollToIndex(current + 1)}
-              className="w-10 h-10 flex items-center justify-center rounded-full border border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--coral)] transition-colors"
-            >
-              <ChevronRight className="w-5 h-5" />
-            </button>
+      {view.scrollable && (
+        <div className="flex items-center gap-4 px-6 md:px-10 py-3 border-t border-[var(--ink)]">
+          <div className="flex-1 h-1 bg-[var(--ink)]/15" aria-hidden>
+            <div
+              className="h-full bg-[var(--coral)] transition-all duration-500"
+              style={{ width: `${view.fill * 100}%` }}
+            />
           </div>
+          <button
+            type="button"
+            aria-label={userPaused ? t("reviews.play") : t("reviews.pause")}
+            onClick={() => setUserPaused((v) => !v)}
+            className="w-8 h-8 flex items-center justify-center rounded-full border border-[var(--ink)] bg-[var(--paper)] hover:bg-[var(--coral)] transition-colors shrink-0"
+          >
+            {userPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+          </button>
         </div>
       )}
     </section>
