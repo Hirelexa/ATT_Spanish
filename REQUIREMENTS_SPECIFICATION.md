@@ -11,7 +11,6 @@
 ## Table of Contents
 
 1. [Introduction](#1-introduction)
-Intro
    - 1.1 [Purpose](#11-purpose)
    - 1.2 [Scope](#12-scope)
    - 1.3 [Definitions, Acronyms, and Abbreviations](#13-definitions-acronyms-and-abbreviations)

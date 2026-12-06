@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { CTAButton } from "./CTAButton";
 import type { MotTripListItem } from "@/lib/api";
-import { DEFAULT_MOT_TRIPS } from "@/lib/api";
+import { t } from "@/lib/i18n";
 
 export type BuildYourTripCopy = {
   heading?: string;
@@ -24,16 +24,16 @@ export type BuildYourTripCopy = {
 };
 
 const FLIGHT_STEP = {
-  title: "Añade vuelos",
-  body: "Incluye vuelos recomendados o decide organizar tu propio transporte.",
+  title: "Select flights",
+  body: "Include recommended flights or choose to arrange your own travel.",
 };
 
 const DEFAULT_STEPS = [
-  { title: "Elige tu ruta", body: "Parte de uno de nuestros itinerarios de arquitectura y elige tus fechas de viaje." },
-  { title: "Selecciona tus hoteles", body: "Elige la categoría de hotel y las habitaciones que mejor se adapten a ti y a tu grupo." },
-  { title: "Añade extras", body: "Personaliza el viaje con extras opcionales e indica el número de viajeros." },
+  { title: "Choose your route", body: "Start from one of our architecture itineraries and pick your travel dates." },
+  { title: "Select your hotels", body: "Pick the hotel tier and room setup that suits you and your group." },
+  { title: "Add extras", body: "Tailor the trip with optional add-ons and set the number of travellers." },
   FLIGHT_STEP,
-  { title: "Reserva en línea", body: "Confirma tu viaje personalizado en línea con un depósito." },
+  { title: "Book online", body: "Confirm your custom trip online with a deposit — no back-and-forth." },
 ];
 
 function normalizeSteps(passedSteps?: { title: string; body: string }[]): { title: string; body: string }[] {
@@ -62,16 +62,16 @@ function normalizeSteps(passedSteps?: { title: string; body: string }[]): { titl
   return list.slice(0, 5);
 }
 
-const DEFAULT_HEADING = "Crea Tu Viaje";
-const DEFAULT_SUBTITLE = "Tus fechas, tus hoteles, tu ruta de arquitectura";
+const DEFAULT_HEADING = "Build Your Trip";
+const DEFAULT_SUBTITLE = "Your dates, your hotels, your architecture route";
 const DEFAULT_INTRO =
-  "¿No encuentras una salida programada que te encaje? Parte de una de nuestras rutas y adáptala.";
-const DEFAULT_CTA = "Crea Tu Viaje";
+  "Can't find a scheduled departure that fits? Start from one of our routes and tailor it.";
+const DEFAULT_CTA = "Build Your Trip";
 
-const DEFAULT_CUSTOMIZE_HEADING = "Opciones de Viajes Personalizados";
-const DEFAULT_CUSTOMIZE_SUBTITLE = "Selecciona un itinerario para comenzar";
+const DEFAULT_CUSTOMIZE_HEADING = "Customize Your Trip Options";
+const DEFAULT_CUSTOMIZE_SUBTITLE = "Select an itinerary to begin";
 const DEFAULT_CUSTOMIZE_INTRO =
-  "Elige una ruta arquitectónica y personaliza tus fechas, hoteles, vuelos y actividades.";
+  "Choose an architectural route and customize your dates, hotels, flights, and activities.";
 
 const FALLBACK_ARCH_IMAGES: Record<string, string> = {
   france: "https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=1200&q=80",
@@ -144,10 +144,10 @@ function CustomTripCard({ item }: { item: { title: string; subtitle?: string; bo
 
       <div className="px-5 pb-4 pt-3 flex items-center justify-between border-t border-[var(--ink)]/10 font-mono text-xs text-[var(--ink)]/80">
         <span className="font-semibold text-[var(--ink)]">
-          {item.body || "Personalizar"}
+          {item.body || "Customize"}
         </span>
         <span className="group-hover:translate-x-1 transition-transform text-[var(--coral)] font-bold flex items-center gap-1">
-          Personalizar &rarr;
+          Customize &rarr;
         </span>
       </div>
     </Link>
@@ -206,7 +206,7 @@ function CustomizeTripCard({ trip }: { trip: MotTripListItem }) {
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
           <div className="absolute top-3 left-3 bg-black/60 backdrop-blur-md text-white text-[10px] font-mono tracking-widest uppercase px-2.5 py-1 rounded">
-            {trip.min_days}+ días
+            {trip.min_days}+ days
           </div>
           {images.length > 1 && (
             <div className="absolute bottom-2.5 right-2.5 flex gap-1 z-10">
@@ -235,11 +235,14 @@ function CustomizeTripCard({ trip }: { trip: MotTripListItem }) {
       </div>
 
       <div className="px-5 pb-4 pt-3 flex items-center justify-between border-t border-[var(--ink)]/10 font-mono text-xs text-[var(--ink)]/80">
+        {/* No base price yet (0 / null): never "from € 0". */}
         <span className="font-semibold text-[var(--ink)]">
-          desde {trip.currency === "USD" ? "$" : "€"}{Math.round(trip.starting_price)}
+          {trip.starting_price > 0
+            ? `from ${trip.currency === "USD" ? "$" : "€"}${Math.round(trip.starting_price)}`
+            : t("label.priceOnRequest")}
         </span>
         <span className="group-hover:translate-x-1 transition-transform text-[var(--coral)] font-bold flex items-center gap-1">
-          Personalizar &rarr;
+          Customize &rarr;
         </span>
       </div>
     </Link>
@@ -254,8 +257,10 @@ export function BuildYourTripSection({
   trips?: MotTripListItem[];
 }) {
   const steps = normalizeSteps(copy.steps);
-  const displayTrips =
-    trips && trips.length >= 3 ? trips.slice(0, 4) : DEFAULT_MOT_TRIPS.slice(0, 4);
+  // Exactly the published Make Your Own trips (client 05/12 #8): fetchMotTrips
+  // already falls back to the built-in ones when the API call fails, so a
+  // short list is no longer padded with them.
+  const displayTrips = (trips ?? []).slice(0, 4);
 
   return (
     <section
@@ -266,7 +271,7 @@ export function BuildYourTripSection({
         {/* Section Header */}
         <div className="text-center max-w-3xl mx-auto mb-10 md:mb-14">
           <span className="inline-block text-xs font-mono font-bold tracking-[0.2em] uppercase text-[var(--coral)] bg-[var(--coral)]/10 px-3 py-1 rounded-full mb-3">
-            Itinerarios de Arquitectura a Medida
+            Custom Architecture Itineraries
           </span>
           <h2
             id="build-your-trip-heading"

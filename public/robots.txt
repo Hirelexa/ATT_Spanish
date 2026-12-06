@@ -1,8 +1,0 @@
-User-agent: *
-Allow: /
-Disallow: /login
-Disallow: /register
-Disallow: /create-trip
-Disallow: /book/
-
-Sitemap: https://artchitectours-grid-journey.vercel.app/sitemap.xml

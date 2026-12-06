@@ -7,29 +7,29 @@ export type FaqCopy = {
 
 const DEFAULT_FAQS = [
   {
-    question: "¿Qué es Artchitectours?",
+    question: "What is Artchitectours?",
     answer:
-      "Artchitectours es una agencia de viajes especializada en viajes de arquitectura. Cada itinerario está diseñado por arquitectos con un enfoque en arquitectura, urbanismo y diseño.",
+      "Artchitectours is a travel agency specialized in architectural trips. Every itinerary is curated by architects and focuses on architecture, urbanism and design.",
   },
   {
-    question: "¿Cómo se organizan los viajes?",
+    question: "How are the trips curated?",
     answer:
-      "Los viajes son diseñados y guiados por arquitectos expertos que seleccionan edificios, estudios y rutas urbanas de verdadero valor arquitectónico.",
+      "Trips are designed and led by architects who select buildings, studios and city routes with genuine architectural or urban-planning significance, rather than standard tourist stops.",
   },
   {
-    question: "¿Puedo unirme a un viaje en grupo o reservar un itinerario a medida?",
+    question: "Can I join a scheduled group trip or book a custom itinerary?",
     answer:
-      "Ambas opciones están disponibles. Puedes inscribirte en salidas programadas o contactar con Artchitectours para planificar un viaje a medida para tu grupo.",
+      "Both are available. You can book a spot on a scheduled open departure, or contact Artchitectours to plan a custom architectural trip for your group.",
   },
   {
-    question: "¿Qué destinos cubre Artchitectours?",
+    question: "Which destinations does Artchitectours cover?",
     answer:
-      "Artchitectours organiza viajes de arquitectura en Europa, América y Asia, incluyendo destinos como Brasil, Japón, España y Estados Unidos.",
+      "Artchitectours runs architectural trips across Europe, the Americas and Asia, including destinations such as Brazil, Japan, Spain, and the United States.",
   },
   {
-    question: "¿Cómo reservo un viaje?",
+    question: "How do I book a trip?",
     answer:
-      "Abre la página de Viajes, elige una salida programada y sigue el proceso de reserva. Para solicitudes personalizadas, utiliza la página de Contacto.",
+      "Open the Trips page, choose a scheduled or proposed trip, and follow the booking flow. For custom requests, use the Contact page to reach the team directly.",
   },
 ];
 
@@ -56,9 +56,11 @@ function FaqColumn({ items }: { items: Array<{ question: string; answer: string 
   );
 }
 
+// No FAQPage JSON-LD: Google retired FAQ rich results (backlog SEO-22/25). The
+// answers are plain server-rendered text inside <details>, readable without JS.
 export function FaqSection({ copy }: { copy?: FaqCopy }) {
-  const eyebrow = copy?.eyebrow || "Preguntas Frecuentes";
-  const heading = copy?.heading || "Preguntas Frecuentes";
+  const eyebrow = copy?.eyebrow || "FAQ";
+  const heading = copy?.heading || "Frequently asked questions";
   const intro = copy?.intro;
   const items = copy?.faqs && copy.faqs.length > 0 ? copy.faqs : DEFAULT_FAQS;
 
@@ -66,33 +68,17 @@ export function FaqSection({ copy }: { copy?: FaqCopy }) {
   const leftFaqs = items.slice(0, mid);
   const rightFaqs = items.slice(mid);
 
-  const faqSchema = {
-    "@context": "https://schema.org",
-    "@type": "FAQPage",
-    mainEntity: items.map((f) => ({
-      "@type": "Question",
-      name: f.question,
-      acceptedAnswer: {
-        "@type": "Answer",
-        text: f.answer,
-      },
-    })),
-  };
-
   return (
-    <section className="border-b border-[var(--ink)] px-6 md:px-10 py-8 md:py-10">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
-      />
+    <section
+      id="faq"
+      className="border-b border-[var(--ink)] px-6 md:px-10 py-8 md:py-10 scroll-mt-4"
+    >
       {eyebrow && (
         <div className="text-xs md:text-sm font-bold tracking-[0.14em] uppercase text-[var(--ink)]/80 mb-3">
           {eyebrow}
         </div>
       )}
-      <h2 className="text-2xl md:text-4xl font-bold uppercase leading-[0.95] mb-4">
-        {heading}
-      </h2>
+      <h2 className="text-2xl md:text-4xl font-bold uppercase leading-[0.95] mb-4">{heading}</h2>
       {intro && (
         <p className="text-sm md:text-base text-[var(--ink)]/80 font-medium mb-6 max-w-3xl leading-relaxed">
           {intro}

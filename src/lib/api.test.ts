@@ -33,33 +33,37 @@ describe("Month Fallback Logic (PR #60 Requirement 1)", () => {
 });
 
 describe("Date Formatting Logic (PR #60 Requirement 2)", () => {
-  it("prefers item.dates when it contains a meaningful value", () => {
+  // Client 25/11: real departure dates are shown as DD/MM/YYYY (they win over
+  // the backend's display text); the text is only used without a real date.
+  it("prefers the real departure dates (DD/MM/YYYY) over item.dates text", () => {
     expect(formatTripDates("15 — 22 October 2026", "2026-10-15", "2026-10-22", "10 — 12 Nov")).toBe(
+      "15/10/2026 – 22/10/2026",
+    );
+  });
+
+  it("uses item.dates when there is no real departure date", () => {
+    expect(formatTripDates("15 — 22 October 2026", undefined, undefined, "10 — 12 Nov")).toBe(
       "15 — 22 October 2026",
     );
   });
 
-  it("formats date range in same month as 'DD — DD Month YYYY'", () => {
+  it("formats a date range in the same month as 'DD/MM/YYYY – DD/MM/YYYY'", () => {
     expect(formatTripDates("Dates on request", "2026-10-15", "2026-10-22")).toBe(
-      "15 — 22 October 2026",
+      "15/10/2026 – 22/10/2026",
     );
   });
 
-  it("formats single date as 'DD Month YYYY'", () => {
-    expect(formatTripDates("-", "2026-10-15", undefined)).toBe("15 October 2026");
-    expect(formatTripDates(undefined, "2026-10-15", "2026-10-15")).toBe("15 October 2026");
+  it("formats a single date as 'DD/MM/YYYY'", () => {
+    expect(formatTripDates("-", "2026-10-15", undefined)).toBe("15/10/2026");
+    expect(formatTripDates(undefined, "2026-10-15", "2026-10-15")).toBe("15/10/2026");
   });
 
-  it("formats range across different months in same year", () => {
-    expect(formatTripDates(undefined, "2026-10-28", "2026-11-05")).toBe(
-      "28 October — 5 November 2026",
-    );
+  it("formats a range across different months in the same year", () => {
+    expect(formatTripDates(undefined, "2026-10-28", "2026-11-05")).toBe("28/10/2026 – 05/11/2026");
   });
 
-  it("formats range across different years", () => {
-    expect(formatTripDates(undefined, "2026-12-28", "2027-01-05")).toBe(
-      "28 December 2026 — 5 January 2027",
-    );
+  it("formats a range across different years", () => {
+    expect(formatTripDates(undefined, "2026-12-28", "2027-01-05")).toBe("28/12/2026 – 05/01/2027");
   });
 
   it("falls back to staticDates when departureDate is invalid or missing", () => {

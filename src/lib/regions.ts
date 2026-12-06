@@ -1,12 +1,17 @@
 import type { Trip } from "@/components/site/TripCard";
 import { CATALOG_SLUG_TO_REGION, type Destination } from "@/lib/api";
 
-export type Region = { slug: string; name: string; trips: Trip[]; image?: string };
+export type Region = {
+  slug: string;
+  name: string;
+  trips: Trip[];
+  image?: string;
+  /** Holds a destination switched to Featured in the Admin (Trips record). */
+  featured?: boolean;
+};
 
 export function slugify(value: string): string {
   return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
@@ -14,73 +19,80 @@ export function slugify(value: string): string {
 }
 
 // The client's live site (artchitectourstravel.com) has a dedicated header image for each of
-// these 5 top-level categories, independent of any single destination's photo.
+// these 5 top-level categories, independent of any single destination's photo. Pulled straight
+// from each category page's og:image so the tile always shows the client's real chosen image
+// instead of whichever destination happened to load first.
 const CATEGORY_IMAGES: Record<string, string> = {
-  // English keys
-  "European Architecture": "https://artchitectourstravel.com/wp-content/uploads/2017/05/european-architecture-001.jpg",
-  "Mediterranean-European Architecture": "https://artchitectourstravel.com/wp-content/uploads/2017/11/mediterranean-architecture-001.jpg",
-  America: "https://artchitectourstravel.com/wp-content/uploads/2017/05/american-architecture-001.jpg",
-  "Asia and Oceania": "https://artchitectourstravel.com/wp-content/uploads/2017/06/asian-architecture-001.jpg",
-  "Africa and Middle East": "https://artchitectourstravel.com/wp-content/uploads/2017/08/african-architecture-001.jpg",
-  // Spanish keys
-  "Arquitectura Europea": "https://artchitectourstravel.com/wp-content/uploads/2017/05/european-architecture-001.jpg",
-  "Arquitectura mediterránea-europea": "https://artchitectourstravel.com/wp-content/uploads/2017/11/mediterranean-architecture-001.jpg",
-  "América": "https://artchitectourstravel.com/wp-content/uploads/2017/05/american-architecture-001.jpg",
-  "Asia y Oceanía": "https://artchitectourstravel.com/wp-content/uploads/2017/06/asian-architecture-001.jpg",
-  "África y Medio Oriente": "https://artchitectourstravel.com/wp-content/uploads/2017/08/african-architecture-001.jpg",
+  "European Architecture": "/images/regions/european-architecture-001.jpg",
+  "Mediterranean-European Architecture": "/images/regions/mediterranean-architecture-001.jpg",
+  America: "/images/regions/american-architecture-001.jpg",
+  "Asia and Oceania": "/images/regions/asian-architecture-001.jpg",
+  "Africa and Middle East": "/images/regions/african-architecture-001.jpg",
 };
 
 export function normalizeContinent(rawContinent?: string | null): string {
-  if (!rawContinent) return "Otro";
+  if (!rawContinent) return "Other";
   const trimmed = rawContinent.trim();
-  const clean = trimmed
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-
-  // Mediterranean-European Architecture (must be evaluated before general Europe)
+  const lower = trimmed.toLowerCase();
+  if (lower === "european architecture" || lower === "europe") return "European Architecture";
   if (
-    clean.includes("mediterran") ||
-    clean === "pais vasco" ||
-    clean === "pays basque"
+    lower === "mediterranean-european architecture" ||
+    lower === "mediterranean european architecture"
   ) {
-    return "Arquitectura mediterránea-europea";
+    return "Mediterranean-European Architecture";
   }
-
-  // European Architecture
-  if (clean.includes("europ")) {
-    return "Arquitectura Europea";
-  }
-
-  // America
-  if (clean.includes("amer")) {
-    return "América";
-  }
-
-  // Asia and Oceania
-  if (clean.includes("asi") || clean.includes("ocean") || clean.includes("indon")) {
-    return "Asia y Oceanía";
-  }
-
-  // Africa and Middle East
   if (
-    clean.includes("afri") ||
-    clean.includes("medio oriente") ||
-    clean.includes("oriente medio") ||
-    clean.includes("middle east") ||
-    clean.includes("moyen orient")
+    lower === "america" ||
+    lower === "north & central america" ||
+    lower === "north america" ||
+    lower === "south america" ||
+    lower === "central america"
   ) {
-    return "África y Medio Oriente";
+    return "America";
   }
-
+  if (lower === "asia and oceania" || lower === "asia" || lower === "oceania") {
+    return "Asia and Oceania";
+  }
+  if (
+    lower === "africa and middle east" ||
+    lower === "africa" ||
+    lower === "middle east"
+  ) {
+    return "Africa and Middle East";
+  }
   return trimmed;
 }
 
+/**
+ * Featured destinations (client 23/11 §8.2): the Admin's "Featured" switch of
+ * the Trips destination records (lib/api only keeps trips/both records). A
+ * trip belongs to one when its destination record (trip.city, else the
+ * imported place name in trip.country) is a featured destination.
+ */
+export function featuredTripMatcher(destinations: Destination[] = []): (trip: Trip) => boolean {
+  const featured = new Set<string>();
+  for (const d of destinations) {
+    if (!d.isFeatured) continue;
+    if (d.name) featured.add(d.name.toLowerCase().trim());
+  }
+  if (featured.size === 0) return () => false;
+  return (trip) =>
+    [trip.city, trip.country].some((v) => Boolean(v) && featured.has(v!.toLowerCase().trim()));
+}
+
 // Trips carry their region directly via trip.continent from the backend.
-// Destinations provide supplementary fallback continent and image mappings.
-export function groupTripsByRegion(trips: Trip[], destinations: Destination[] = []): Region[] {
+// Destinations provide supplementary fallback continent and image mappings,
+// and their Featured switch: regions / trips of featured destinations come
+// first; with none featured the order is unchanged (alphabetical regions).
+// `featuredFirst: false` keeps the caller's order (e.g. a visitor's sort).
+export function groupTripsByRegion(
+  trips: Trip[],
+  destinations: Destination[] = [],
+  { featuredFirst = true }: { featuredFirst?: boolean } = {},
+): Region[] {
   const continentByCity = new Map<string, string>();
   const imageByContinent = new Map<string, string>();
+  const isFeaturedTrip = featuredFirst ? featuredTripMatcher(destinations) : () => false;
 
   for (const d of destinations) {
     const norm = normalizeContinent(d.continent);
@@ -90,25 +102,19 @@ export function groupTripsByRegion(trips: Trip[], destinations: Destination[] = 
     if (d.country) {
       continentByCity.set(d.country.toLowerCase().trim(), norm);
     }
-    if (d.slug) {
-      continentByCity.set(d.slug.toLowerCase().trim(), norm);
-    }
     if (d.image && !imageByContinent.has(norm)) {
       imageByContinent.set(norm, d.image);
     }
   }
 
-  // Common fallbacks for destinations
-  continentByCity.set("indonesia", "Asia y Oceanía");
-
   const regions = new Map<string, Region>();
 
   for (const trip of trips) {
-    let continent = "Otro";
+    let continent = "Other";
 
     // 1. Explicit catalog region mapping takes top precedence for Catalog Trips
     if (trip.slug && CATALOG_SLUG_TO_REGION.has(trip.slug)) {
-      continent = normalizeContinent(CATALOG_SLUG_TO_REGION.get(trip.slug)!);
+      continent = CATALOG_SLUG_TO_REGION.get(trip.slug)!;
     }
     // 2. If trip has a continent directly from the backend, normalize and use it
     else if (trip.continent && trip.continent.trim()) {
@@ -118,7 +124,7 @@ export function groupTripsByRegion(trips: Trip[], destinations: Destination[] = 
     else {
       const cityKey = (trip.country || "").toLowerCase().trim();
       const destKey = (trip.destination || "").toLowerCase().trim();
-      continent = continentByCity.get(cityKey) ?? continentByCity.get(destKey) ?? "Otro";
+      continent = continentByCity.get(cityKey) ?? continentByCity.get(destKey) ?? "Other";
     }
 
     const slug = slugify(continent);
@@ -130,8 +136,20 @@ export function groupTripsByRegion(trips: Trip[], destinations: Destination[] = 
         image: CATEGORY_IMAGES[continent] ?? imageByContinent.get(continent),
       });
     }
-    regions.get(slug)!.trips.push(trip);
+    const region = regions.get(slug)!;
+    region.trips.push(trip);
+    if (isFeaturedTrip(trip)) region.featured = true;
   }
 
-  return Array.from(regions.values()).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  for (const region of regions.values()) {
+    if (region.featured) {
+      // Stable: featured destinations' trips first, the rest in their order.
+      region.trips.sort((a, b) => Number(isFeaturedTrip(b)) - Number(isFeaturedTrip(a)));
+    }
+  }
+
+  return Array.from(regions.values()).sort(
+    (a, b) =>
+      Number(Boolean(b.featured)) - Number(Boolean(a.featured)) || a.name.localeCompare(b.name),
+  );
 }

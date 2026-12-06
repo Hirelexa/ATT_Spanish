@@ -12,6 +12,16 @@ export type TravellerFields = {
   email?: string;
   phone?: string;
   passport_number?: string;
+  // Form fields 01/12 — one we_travel.mot_booking_passengers column each.
+  date_of_birth?: string; // YYYY-MM-DD
+  nationality?: string;
+  address_street?: string;
+  address_number?: string;
+  address_floor?: string;
+  postal_code?: string;
+  city?: string;
+  province?: string;
+  country?: string;
 };
 
 /** Field key -> message. Keys: "date", "pax", "rooms", "t<i>.<field>". */
@@ -24,6 +34,65 @@ export const MAX_NAME = 100;
 export const MAX_PHONE = 60;
 export const MAX_PASSPORT = 20;
 const MIN_PASSPORT = 4;
+
+/**
+ * Database column sizes of the booking / payment forms (client feedback 02/12
+ * §1.6 "forms must comply with the database"): we_travel.bookings,
+ * booking_participants, mot_booking_passengers and the public booking API
+ * (PublicBookingCreate / PublicParticipant). Inputs use them as maxLength so a
+ * value can never be longer than its column.
+ */
+export const FIELD_MAX = {
+  contactName: 120, // bookings.contact_first_name / contact_last_name
+  email: 254, // RFC 5321 (columns are VARCHAR(255))
+  phone: 60,
+  passport: 40, // booking passportNumber / passengers.passport_number
+  vat: 60,
+  nationality: 120,
+  language: 60,
+  billingName: 200,
+  street: 200,
+  streetNumber: 30,
+  floor: 60,
+  postalCode: 20,
+  city: 120,
+  province: 120,
+  country: 120,
+  notes: 4000,
+} as const;
+
+/** Column size of each structured-address part (AddressFields keys). */
+export const ADDRESS_MAX = {
+  addressStreet: FIELD_MAX.street,
+  addressNumber: FIELD_MAX.streetNumber,
+  addressFloor: FIELD_MAX.floor,
+  postalCode: FIELD_MAX.postalCode,
+  city: FIELD_MAX.city,
+  province: FIELD_MAX.province,
+  country: FIELD_MAX.country,
+} as const;
+
+/** Same address parts with the MOT passenger (snake_case) keys. */
+export const PASSENGER_ADDRESS_MAX = {
+  address_street: FIELD_MAX.street,
+  address_number: FIELD_MAX.streetNumber,
+  address_floor: FIELD_MAX.floor,
+  postal_code: FIELD_MAX.postalCode,
+  city: FIELD_MAX.city,
+  province: FIELD_MAX.province,
+  country: FIELD_MAX.country,
+} as const;
+
+/** Cuts a typed value to its column size (the input's maxLength, for setters). */
+export const clampTo = (value: string, max: number) => (value.length > max ? value.slice(0, max) : value);
+
+/**
+ * Emails are unique ignoring case and surrounding blanks in the database
+ * (lower(btrim(email)) indexes, 02/12), so two spellings of the same address
+ * are the same address here too.
+ */
+export const sameEmail = (a: string | null | undefined, b: string | null | undefined) =>
+  (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
 /** Beds provided by a room selection: single = 1, double/twin = 2. */
 export const bedsFor = (r: Rooms) => r.single + 2 * (r.double + r.twin);
@@ -62,6 +131,11 @@ type Messages = {
   emailInvalid: string;
   passportRequired: string;
   passportInvalid: string;
+  addressRequired: string;
+  postalRequired: string;
+  cityRequired: string;
+  countryRequired: string;
+  dobInvalid: string;
   tooLong: (max: number) => string;
   summary: (n: number) => string;
   submit: string;
@@ -82,6 +156,11 @@ const MESSAGES: Record<SiteLanguage, Messages> = {
     emailInvalid: "Enter a valid email address, e.g. name@example.com.",
     passportRequired: "Enter the passport / ID number — it is required for every traveller.",
     passportInvalid: "Enter a valid passport / ID number (4–20 letters or digits).",
+    addressRequired: "Enter the lead traveller's street and number (needed for the invoice).",
+    postalRequired: "Enter the postal code.",
+    cityRequired: "Enter the city.",
+    countryRequired: "Choose the country.",
+    dobInvalid: "Enter a valid date of birth in the past.",
     tooLong: (max) => `Maximum ${max} characters.`,
     summary: (n) => `Please fix ${n} field${n === 1 ? "" : "s"} below to continue.`,
     submit: "Please complete the traveller details on the Travellers step",
@@ -100,6 +179,11 @@ const MESSAGES: Record<SiteLanguage, Messages> = {
     emailInvalid: "Introduce un correo electrónico válido, p. ej. nombre@ejemplo.com.",
     passportRequired: "Introduce el número de pasaporte / DNI — es obligatorio para cada viajero.",
     passportInvalid: "Introduce un número de pasaporte / DNI válido (4–20 letras o dígitos).",
+    addressRequired: "Introduce la calle y el número del viajero principal (necesarios para la factura).",
+    postalRequired: "Introduce el código postal.",
+    cityRequired: "Introduce la ciudad.",
+    countryRequired: "Elige el país.",
+    dobInvalid: "Introduce una fecha de nacimiento válida en el pasado.",
     tooLong: (max) => `Máximo ${max} caracteres.`,
     summary: (n) => `Corrige ${n} campo${n === 1 ? "" : "s"} para continuar.`,
     submit: "Completa los datos de los viajeros en el paso Viajeros",
@@ -118,6 +202,11 @@ const MESSAGES: Record<SiteLanguage, Messages> = {
     emailInvalid: "Saisissez une adresse e-mail valide, p. ex. nom@exemple.com.",
     passportRequired: "Saisissez le numéro de passeport / pièce d'identité — obligatoire pour chaque voyageur.",
     passportInvalid: "Saisissez un numéro de passeport / pièce d'identité valide (4 à 20 lettres ou chiffres).",
+    addressRequired: "Saisissez la rue et le numéro du voyageur principal (nécessaires pour la facture).",
+    postalRequired: "Saisissez le code postal.",
+    cityRequired: "Saisissez la ville.",
+    countryRequired: "Choisissez le pays.",
+    dobInvalid: "Saisissez une date de naissance valide dans le passé.",
     tooLong: (max) => `${max} caractères maximum.`,
     summary: (n) => `Veuillez corriger ${n} champ${n === 1 ? "" : "s"} ci-dessous pour continuer.`,
     submit: "Veuillez compléter les informations des voyageurs à l'étape Voyageurs",
@@ -144,10 +233,22 @@ export function validateGroupStep(
   return errors;
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real calendar date (YYYY-MM-DD) before today. */
+export const isValidBirthDate = (v: string, today: string = new Date().toISOString().slice(0, 10)) => {
+  if (!ISO_DATE.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v && v < today && v >= "1900-01-01";
+};
+
 /**
  * Travellers step. Traveller 1 is the lead traveller / buyer, so their email is
  * required; other travellers' emails are optional but must be valid if given.
  * Every traveller needs a first name, last name and passport / ID number.
+ * Form fields 01/12: the lead traveller's address (street, postal code, city,
+ * country) is required — it is the invoice address; a date of birth, when
+ * given, must be a real past date.
  */
 export function validateTravellers(list: TravellerFields[], m: Messages = travellerMessages()): FieldErrors {
   const errors: FieldErrors = {};
@@ -168,12 +269,30 @@ export function validateTravellers(list: TravellerFields[], m: Messages = travel
       if (i === 0) errors[key("email")] = m.emailRequired;
     } else if (!isValidEmail(email)) {
       errors[key("email")] = m.emailInvalid;
+    } else if (email.length > FIELD_MAX.email) {
+      errors[key("email")] = m.tooLong(FIELD_MAX.email);
     }
 
     if (phone.length > MAX_PHONE) errors[key("phone")] = m.tooLong(MAX_PHONE);
 
     if (!passport) errors[key("passport_number")] = m.passportRequired;
     else if (!isValidPassport(passport)) errors[key("passport_number")] = m.passportInvalid;
+
+    if (i === 0) {
+      if (!(t.address_street ?? "").trim()) errors[key("address_street")] = m.addressRequired;
+      if (!(t.postal_code ?? "").trim()) errors[key("postal_code")] = m.postalRequired;
+      if (!(t.city ?? "").trim()) errors[key("city")] = m.cityRequired;
+      if (!(t.country ?? "").trim()) errors[key("country")] = m.countryRequired;
+    }
+    const dob = (t.date_of_birth ?? "").trim();
+    if (dob && !isValidBirthDate(dob)) errors[key("date_of_birth")] = m.dobInvalid;
+    // 02/12: never longer than the mot_booking_passengers column.
+    (Object.keys(PASSENGER_ADDRESS_MAX) as (keyof typeof PASSENGER_ADDRESS_MAX)[]).forEach((f) => {
+      const max = PASSENGER_ADDRESS_MAX[f];
+      if (!errors[key(f)] && (t[f] ?? "").trim().length > max) errors[key(f)] = m.tooLong(max);
+    });
+    if ((t.nationality ?? "").trim().length > FIELD_MAX.nationality)
+      errors[key("nationality")] = m.tooLong(FIELD_MAX.nationality);
   });
   return errors;
 }

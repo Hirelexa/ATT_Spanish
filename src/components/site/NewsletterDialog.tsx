@@ -15,7 +15,10 @@ import {
   type CmsFormField,
 } from "@/lib/api";
 import { getSiteLang, t } from "@/lib/i18n";
+import { Mail } from "lucide-react";
 import type { Trip } from "./TripCard";
+import { friendlyError } from "@/lib/friendlyError";
+import { collectCustomFields, customFieldsPayload } from "@/lib/formFields";
 
 const fieldLabelClass = "text-xs font-bold tracking-[0.14em] uppercase text-[var(--ink)]";
 const fieldClass =
@@ -106,7 +109,8 @@ function ContentBlock({ field }: { field: CmsFormField }) {
           <p key={i}>
             {term ? (
               <>
-                <strong className="text-[var(--ink)]">{term[1]}:</strong> <RichText text={term[2]} />
+                <strong className="text-[var(--ink)]">{term[1]}:</strong>{" "}
+                <RichText text={term[2]} />
               </>
             ) : (
               <RichText text={line} />
@@ -159,13 +163,13 @@ export function NewsletterDialog({ trips = [] }: { trips?: Trip[] }) {
     setSubmitting(true);
     const form = new FormData(formEl);
 
-    const extraNotes: string[] = [];
-    for (const f of activeFields) {
-      if (f.fieldType !== "content" && !KNOWN_FIELDS.includes(f.name)) {
-        const v = form.get(f.name);
-        if (v) extraNotes.push(`${f.label}: ${v}`);
-      }
-    }
+    // Admin-added fields: in the message for humans, and structured (`fields`)
+    // so the backend saves them on the contact (client feedback 26/11).
+    const { notes: extraNotes, values: customFields } = collectCustomFields(
+      form,
+      activeFields,
+      KNOWN_FIELDS,
+    );
 
     let message = String(form.get("message") ?? "").trim();
     if (extraNotes.length) {
@@ -203,12 +207,13 @@ export function NewsletterDialog({ trips = [] }: { trips?: Trip[] }) {
         message,
         subscribeNewsletter: subscribeNewsletterChoice,
         language: languageChoice,
+        fields: customFieldsPayload(customFields),
       });
       setSent(true);
       formEl.reset();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : t("newsletter.error", "Something went wrong. Please try again."),
+        friendlyError(err, t("newsletter.error", "Something went wrong. Please try again.")),
       );
     } finally {
       setSubmitting(false);
@@ -228,7 +233,10 @@ export function NewsletterDialog({ trips = [] }: { trips?: Trip[] }) {
 
     if (f.fieldType === "checkbox") {
       return (
-        <label key={f.name} className="flex items-center gap-2.5 text-xs font-bold tracking-[0.14em] uppercase text-[var(--ink)] cursor-pointer py-1">
+        <label
+          key={f.name}
+          className="flex items-center gap-2.5 text-xs font-bold tracking-[0.14em] uppercase text-[var(--ink)] cursor-pointer py-1"
+        >
           <input
             type="checkbox"
             name={f.name}
@@ -270,7 +278,13 @@ export function NewsletterDialog({ trips = [] }: { trips?: Trip[] }) {
         });
         if (match) defaultValue = match.value;
       } else if (f.name === "subscribeNewsletter") {
-        const yesOpt = opts.find((o) => o.value === "true" || o.label.toLowerCase().includes("yes") || o.label.toLowerCase().includes("sí") || o.label.toLowerCase().includes("oui"));
+        const yesOpt = opts.find(
+          (o) =>
+            o.value === "true" ||
+            o.label.toLowerCase().includes("yes") ||
+            o.label.toLowerCase().includes("sí") ||
+            o.label.toLowerCase().includes("oui"),
+        );
         if (yesOpt) defaultValue = yesOpt.value;
       }
 
@@ -294,7 +308,14 @@ export function NewsletterDialog({ trips = [] }: { trips?: Trip[] }) {
       );
     }
 
-    const inputType = f.fieldType === "email" ? "email" : f.fieldType === "tel" ? "tel" : f.fieldType === "number" ? "number" : "text";
+    const inputType =
+      f.fieldType === "email"
+        ? "email"
+        : f.fieldType === "tel"
+          ? "tel"
+          : f.fieldType === "number"
+            ? "number"
+            : "text";
 
     return (
       <label key={f.name} className="grid gap-2">
@@ -314,8 +335,15 @@ export function NewsletterDialog({ trips = [] }: { trips?: Trip[] }) {
 
   const buttonLabel = formData?.buttonText || t("newsletter.button", "Newsletter");
   const modalTitle = formData?.title || t("newsletter.title", "Subscribe to our Newsletter");
-  const modalDescription = formData?.description || t("newsletter.subtitle", "Subscribe to our newsletter to receive the latest architecture trips, updates and news.");
-  const successMessage = formData?.successMessage || t("newsletter.successMessage", "Subscribed successfully! You will receive updates shortly.");
+  const modalDescription =
+    formData?.description ||
+    t(
+      "newsletter.subtitle",
+      "Subscribe to our newsletter to receive the latest architecture trips, updates and news.",
+    );
+  const successMessage =
+    formData?.successMessage ||
+    t("newsletter.successMessage", "Subscribed successfully! You will receive updates shortly.");
 
   return (
     <Dialog
@@ -351,13 +379,11 @@ export function NewsletterDialog({ trips = [] }: { trips?: Trip[] }) {
 
         {sent ? (
           <div className="p-6 border border-[var(--ink)] bg-[var(--paleblue)]/40 text-center">
-            <span className="text-4xl mb-3 block">✉️</span>
+            <Mail className="w-10 h-10 mx-auto mb-3" aria-hidden="true" />
             <p className="text-sm font-bold uppercase tracking-[0.1em]">
               {t("newsletter.successTitle", "Welcome Aboard")}
             </p>
-            <p className="mt-1.5 text-sm text-[var(--ink)]/80">
-              {successMessage}
-            </p>
+            <p className="mt-1.5 text-sm text-[var(--ink)]/80">{successMessage}</p>
           </div>
         ) : (
           <form className="grid gap-4 mt-2" onSubmit={handleSubmit}>

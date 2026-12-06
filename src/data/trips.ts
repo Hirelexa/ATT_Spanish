@@ -8,6 +8,21 @@ import mexico from "@/assets/trip-mexico.jpg";
 import porto from "@/assets/trip-porto.jpg";
 import type { Trip } from "@/components/site/TripCard";
 
+// The Booking-conditions cancellation table — the same as Admin → Site
+// settings → Booking defaults (platform tests 25/11 #2.15). It replaces the
+// conflicting static tables this file had (">90 days free / 30% / 60% /
+// 100%"). Only used when the trips API is unreachable; the API sends the
+// trip's own policy or the central default.
+export const BOOKING_CONDITIONS_CANCELLATION: string[] = [
+  "More than 90 days before departure: 15% of the price",
+  "65 to 90 days before departure: 25% of the price",
+  "32 to 64 days before departure: 75% of the price",
+  "15 to 31 days before departure: 85% of the price",
+  "7 to 14 days before departure: 95% of the price",
+  "Less than 7 days before departure: 100% of the price",
+  "*Once air tickets are issued, they will generate 100% of the expenses, unless the rate permits changes or full/partial refunds under service provider conditions.",
+];
+
 // Shared pool used for the trip-detail "hover a day, preview an image" effect.
 export const GALLERY_IMAGES = [tokyo, barcelona, chicago, brasilia, copenhagen, marrakech, mexico, porto];
 
@@ -113,12 +128,7 @@ const CHINA_DETAIL = {
     "Balance payment by 10 August 2026: € 1.400",
     "Payments in other currencies are subject to the exchange rate on the payment date",
   ],
-  cancellation: [
-    "More than 90 days before departure: no charge",
-    "Between 90 and 60 days before departure: 30% of the price",
-    "Between 59 and 30 days before departure: 60% of the price",
-    "Less than 30 days before departure: 100% of the price",
-  ],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "Itinerary and architect-guided visits as per the programme",
     "Tour leader accompanying the group throughout the trip",
@@ -217,39 +227,34 @@ const JAPAN_DETAIL = {
   program: JAPAN_PROGRAM,
   highlights: [],
   hotels: [
-    "Tokio · 4 noches · Hotel Groove Shinjuku (4★) o similar",
-    "Kioto · 3 noches · The Thousand Kyoto (4★) o similar",
-    "Naoshima · 2 noches · Benesse House / Uno Port Hotel (4★) o similar",
-    "Osaka · 2 noches · Cross Hotel Osaka (4★) o similar",
+    "Tokyo · 4 nights · Hotel Groove Shinjuku (4★) or similar",
+    "Kyoto · 3 nights · The Thousand Kyoto (4★) or similar",
+    "Naoshima · 2 nights · Benesse House / Uno Port Hotel (4★) or similar",
+    "Osaka · 2 nights · Cross Hotel Osaka (4★) or similar",
   ],
   bookingConditions: [
-    "Depósito de reserva: € 600 más complementos opcionales, no vinculante",
-    "Primer pago 90 días antes de la salida: € 1.990",
-    "Pago del saldo 45 días antes de la salida: € 1.990",
+    "Booking deposit: € 600 plus optional add-ons, non-binding",
+    "First payment 90 days before departure: € 1.990",
+    "Balance payment 45 days before departure: € 1.990",
   ],
-  cancellation: [
-    "Más de 90 días antes de la salida: sin cargos",
-    "Entre 90 y 60 días antes de la salida: 30% del precio",
-    "Entre 59 y 30 días antes de la salida: 60% del precio",
-    "Menos de 30 días antes de la salida: 100% del precio",
-  ],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
-    "11 noches de alojamiento en hotel de 4 estrellas con desayuno japonés/occidental diario",
-    "Guía arquitecto acompañante en todas las visitas diarias y recorridos de estudios",
-    "Pase Japan Rail de 7 días para trenes de alta velocidad Shinkansen y expresos regionales",
-    "Billetes de ferry y traslados a las islas de Naoshima y Teshima",
-    "Todas las entradas a museos, templos y complejos de arte contemporáneo",
-    "Cena de bienvenida en Tokio y cena de despedida en Osaka",
+    "11 nights 4-star hotel accommodations with daily Japanese/Western breakfast",
+    "Architect tour guide accompanying all daily visits and studio tours",
+    "7-day Japan Rail Pass for high-speed Shinkansen and regional express trains",
+    "Ferry tickets and island transfers to Naoshima and Teshima",
+    "All entrance admissions to museums, temples and contemporary art complexes",
+    "Welcome dinner in Tokyo and farewell dinner in Osaka",
   ],
   notIncluded: [
-    "Vuelos internacionales a Tokio y desde Osaka",
-    "Gastos personales, comidas y bebidas no enumeradas",
-    "Seguro de viaje, médico y de cancelación",
+    "International flights to Tokyo and from Osaka",
+    "Personal expenses, non-listed meals and drinks",
+    "Travel, medical and cancellation insurance",
   ],
   addons: [
-    "Suplemento habitación individual · € 890",
-    "Seguro integral de viaje y equipaje · € 140",
-    "Alquiler Wi-Fi de bolsillo de alta velocidad · € 65",
+    "Single-room supplement · € 890",
+    "Comprehensive travel & luggage insurance · € 140",
+    "High-speed pocket Wi-Fi rental · € 65",
   ],
 };
 
@@ -305,11 +310,7 @@ const BARCELONA_DETAIL = {
     "Booking deposit: € 400 plus optional add-ons",
     "Balance payment 60 days before departure: € 1.500",
   ],
-  cancellation: [
-    "More than 60 days before departure: no charge",
-    "Between 59 and 30 days before departure: 50% of the price",
-    "Less than 30 days before departure: 100% of the price",
-  ],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "5 nights 4-star hotel in central Barcelona with breakfast",
     "Architect-led tours throughout the 6-day programme",
@@ -364,7 +365,7 @@ const MILAN_DETAIL = {
   ],
   hotels: ["Milan · 3 nights · UNAHOTELS Century Milano (4★) or similar"],
   bookingConditions: ["Full payment upon reservation due to peak Salone season availability."],
-  cancellation: ["Non-refundable within 60 days of event."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "3 nights 4-star hotel accommodation with daily buffet breakfast",
     "Entrance ticket to Salone del Mobile exhibition grounds",
@@ -410,19 +411,10 @@ const SOUTH_FRANCE_DETAIL = {
   participants: "15 max",
   highlightsTag: "Le Corbusier · Eileen Gray · Rudy Ricciotti · Mallet-Stevens · Josep Lluís Sert",
   program: SOUTH_FRANCE_PROGRAM,
-  highlights: [
-    "Private interior and rooftop access at Le Corbusier's Cité Radieuse in Marseille",
-    "Guided tour of Rudy Ricciotti's concrete filigree MuCEM",
-    "Cap Moderne visit: Eileen Gray's Villa E-1027 and Le Corbusier's Cabanon",
-    "Robert Mallet-Stevens' Villa Noailles in Hyères",
-    "Josep Lluís Sert's Fondation Maeght in Saint-Paul de Vence",
-  ],
-  hotels: [
-    "Marseille · 2 nights · Golden Tulip Villa Massalia (4★) or similar",
-    "Nice · 2 nights · Hôtel West End Promenade (4★) or similar",
-  ],
+  highlights: [],
+  hotels: [],
   bookingConditions: ["Booking deposit: € 350", "Balance 45 days prior to departure"],
-  cancellation: ["Standard European cancellation schedule applies."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "4 nights 4-star hotel with breakfast",
     "Private touring coach throughout Marseille, Hyères, Saint-Paul and Nice",
@@ -484,9 +476,16 @@ const FINLAND_DETAIL = {
   highlightsTag: "Alvar Aalto · ALA Architects · Steven Holl · JKMM · Eliel Saarinen",
   program: FINLAND_PROGRAM,
   highlights: [],
+  // No real named hotel exists in this trip's WordPress source either — only
+  // generic "3* hotel" mentions, no specific property named anywhere in the page.
   hotels: [],
+  // Booking conditions, cancellation and "not included" are all genuinely absent
+  // from this trip's WordPress source (verified directly against wp_posts.5213 —
+  // no such sections exist in the page content) — left empty rather than showing
+  // invented terms. `included` is not used as a fallback either since the real
+  // API already returns it for this trip; left here only for other slug matches.
   bookingConditions: [],
-  cancellation: [],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "7 nights 4-star hotel accommodations with daily Scandinavian breakfast",
     "Finnish architect tour guide throughout all visits",
@@ -554,28 +553,28 @@ const BRAZIL_DETAIL = {
   highlightsTag: "Oscar Niemeyer · Lina Bo Bardi · Burle Marx · Paulo Mendes da Rocha · Lucio Costa",
   program: BRAZIL_PROGRAM,
   highlights: [
-    "Acceso completo al Congreso Nacional, Catedral y Palacio de Itamaraty en Brasilia",
-    "Visita privada al MASP y SESC Pompeia de Lina Bo Bardi en São Paulo",
-    "MAC Niterói de Oscar Niemeyer y Palacio Gustavo Capanema de Le Corbusier-Costa",
-    "Paseo guiado privado por el Sítio Roberto Burle Marx en Río",
-    "Casa de Vidro de Lina Bo Bardi en Morumbi",
+    "Full access to Brasília's National Congress, Cathedral and Itamaraty Palace",
+    "Private tour of Lina Bo Bardi's MASP and SESC Pompeia in São Paulo",
+    "Oscar Niemeyer's MAC Niterói and Le Corbusier-Costa Gustavo Capanema Palace",
+    "Private guided walk through Sítio Roberto Burle Marx in Rio",
+    "Lina Bo Bardi's Glass House (Casa de Vidro) in Morumbi",
   ],
   hotels: [
-    "Río de Janeiro · 3 noches · Windsor Leme Hotel (4★) o similar",
-    "Brasilia · 2 noches · B Hotel Brasília (5★) o similar",
-    "São Paulo · 3 noches · Hotel Fasano / Tivoli Mofarrej (5★) o similar",
+    "Rio de Janeiro · 3 nights · Windsor Leme Hotel (4★) or similar",
+    "Brasília · 2 nights · B Hotel Brasília (5★) or similar",
+    "São Paulo · 3 nights · Hotel Fasano / Tivoli Mofarrej (5★) or similar",
   ],
-  bookingConditions: ["Depósito de reserva: € 700", "Saldo 60 días antes de la salida"],
-  cancellation: ["Se aplican condiciones especiales de cancelación para el paquete de Fin de Año."],
+  bookingConditions: ["Booking deposit: € 700", "Balance 60 days before departure"],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
-    "8 noches de alojamiento en hotel de lujo con desayuno",
-    "Vuelos nacionales Río–Brasilia y Brasilia–São Paulo",
-    "Guía arquitecto y guías locales expertos durante todo el recorrido",
-    "Todas las entradas a museos y permisos de acceso privado a edificios",
-    "Cena especial de celebración de Nochevieja",
+    "8 nights luxury hotel accommodations with breakfast",
+    "Domestic flights Rio–Brasília and Brasília–São Paulo",
+    "Architectural tour leader and local expert guides throughout",
+    "All museum admissions and private building access permits",
+    "Special New Year's Eve celebratory dinner",
   ],
-  notIncluded: ["Vuelos internacionales a Río / desde São Paulo", "Tasas de visado para Brasil si corresponde"],
-  addons: ["Suplemento individual · € 950", "Seguro médico integral · € 180"],
+  notIncluded: ["International flights to Rio / from São Paulo", "Visa fees for Brazil if applicable"],
+  addons: ["Single supplement · € 950", "Comprehensive medical insurance · € 180"],
 };
 
 // 8. CHICAGO ARCHITECTURE (8 Days)
@@ -631,7 +630,7 @@ const CHICAGO_DETAIL = {
   highlights: [],
   hotels: [],
   bookingConditions: ["Booking deposit: € 500", "Balance 45 days prior to departure"],
-  cancellation: ["Standard cancellation policy applies."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "7 nights 4-star hotel in central Chicago with daily breakfast",
     "All architect-led excursions, museum tickets and private building permits",
@@ -641,16 +640,16 @@ const CHICAGO_DETAIL = {
   ],
   notIncluded: ["International or domestic flights to Chicago", "Non-listed meals and drinks"],
   addons: [
-    "Suplemento habitación individual · € 650",
-    "Seguro de viaje y equipaje · € 120",
-    "Cena en Andy's Jazz Club (OPCIONAL)",
-    "Traslado al aeropuerto de Pittsburgh",
+    "Single-room supplement · € 650",
+    "Travel & baggage insurance · € 120",
+    "Dinner at Andy's Jazz Club (OPTIONAL)",
+    "Airport transfer to Pittsburgh airport",
   ],
   addonsDetailed: [
-    { id: "addon-single-room", name: "Suplemento habitación individual", price: 650, currency: "EUR", description: "Suplemento opcional para habitación individual" },
-    { id: "addon-insurance", name: "Seguro de viaje y equipaje", price: 120, currency: "EUR", description: "Cobertura de viaje y equipaje opcional" },
-    { id: "addon-jazz-dinner", name: "Cena en Andy's Jazz Club", price: 0, currency: "EUR", description: "Cena opcional en grupo" },
-    { id: "addon-transfer", name: "Traslado al aeropuerto de Pittsburgh", price: 0, currency: "EUR", description: "Traslado opcional al aeropuerto" },
+    { id: "addon-single-room", name: "Single-room supplement", price: 650, currency: "EUR", description: "Optional single room supplement" },
+    { id: "addon-insurance", name: "Travel & baggage insurance", price: 120, currency: "EUR", description: "Optional travel & baggage insurance" },
+    { id: "addon-jazz-dinner", name: "Dinner at Andy's Jazz Club", price: 0, currency: "EUR", description: "Optional group dinner event" },
+    { id: "addon-transfer", name: "Airport transfer to Pittsburgh airport", price: 0, currency: "EUR", description: "Optional airport transfer" },
   ],
 };
 
@@ -692,7 +691,7 @@ const MOROCCO_DETAIL = {
   highlights: [],
   hotels: [],
   bookingConditions: ["Booking deposit: € 350", "Balance 45 days prior to departure"],
-  cancellation: ["Standard European package cancellation rules."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "4 nights 5-star hotel accommodation with breakfast",
     "Architect tour leader and official local heritage guides",
@@ -701,14 +700,14 @@ const MOROCCO_DETAIL = {
   ],
   notIncluded: ["International flights to Casablanca", "Personal expenses"],
   addons: [
-    "Suplemento habitación individual · € 495",
-    "Seguro · € 150",
+    "Single room supplement · € 495",
+    "Insurance · € 150",
     "eSim · € 65",
   ],
   addonsDetailed: [
-    { id: "addon-single-room", name: "Suplemento habitación individual", price: 495, currency: "EUR", description: "Disponible hasta el 5 de nov. de 2026" },
-    { id: "addon-insurance", name: "Seguro", price: 150, currency: "EUR", description: "Seguro de cancelación, médico y de equipaje" },
-    { id: "addon-esim", name: "eSim", price: 65, currency: "EUR", description: "Datos de internet e-SIM" },
+    { id: "addon-single-room", name: "Single room supplement", price: 495, currency: "EUR", description: "Available until Nov 5, 2026" },
+    { id: "addon-insurance", name: "Insurance", price: 150, currency: "EUR", description: "Cancellation, medical and luggage insurance" },
+    { id: "addon-esim", name: "eSim", price: 65, currency: "EUR", description: "e-SIM internet data" },
   ],
 };
 
@@ -779,7 +778,7 @@ const SEATTLE_VANCOUVER_DETAIL = {
     "Vancouver · 5 nights · The Sutton Place Hotel Vancouver (4★) or similar",
   ],
   bookingConditions: ["Booking deposit: € 550", "Balance 60 days before departure"],
-  cancellation: ["Standard North American package cancellation conditions."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "8 nights 4-star hotel accommodations with breakfast",
     "Amtrak Cascades train ticket from Seattle to Vancouver",
@@ -844,7 +843,7 @@ const ANDALUSIA_DETAIL = {
     "Granada · 2 nights · Hotel Alhambra Palace (5★) or similar",
   ],
   bookingConditions: ["Booking deposit: € 400", "Balance 45 days before departure"],
-  cancellation: ["Standard European cancellation policy."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "5 nights 4/5-star hotel accommodations with breakfast",
     "Architect tour guide throughout the journey",
@@ -895,7 +894,7 @@ const VENICE_BIENNALE_DETAIL = {
   ],
   hotels: ["Venice · 3 nights · Hotel Indigo Venice - Sant'Elena (4★) or similar"],
   bookingConditions: ["Booking deposit: € 450", "Balance 45 days prior to departure"],
-  cancellation: ["Biennale pass non-refundable once registered."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "3 nights 4-star hotel in Venice with breakfast",
     "Official 2-day pass to Venice Architecture Biennale",
@@ -945,7 +944,7 @@ const VENICE_ARTE_DETAIL = {
   ],
   hotels: ["Venice · 3 nights · Splendid Venice - Starhotels Collezione (4★) or similar"],
   bookingConditions: ["Booking deposit: € 450", "Balance 45 days before departure"],
-  cancellation: ["Standard European tour cancellation terms."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "3 nights 4-star hotel in Venice with breakfast",
     "Biennale Arte official admissions and museum passes",
@@ -993,7 +992,7 @@ const MILAN_DESIGN_DETAIL = {
   ],
   hotels: ["Milan · 3 nights · NYX Hotel Milan (4★) or similar"],
   bookingConditions: ["Booking deposit: € 300", "Balance 30 days prior"],
-  cancellation: ["Free cancellation up to 60 days before."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: ["3 nights 4-star hotel with breakfast", "Architect guide and museum admissions"],
   notIncluded: ["Flights to Milan", "Non-listed meals"],
   addons: ["Single supplement · € 260"],
@@ -1042,7 +1041,7 @@ const OSLO_DETAIL = {
   ],
   hotels: ["Oslo · 4 nights · Clarion Hotel The Hub (4★) or similar"],
   bookingConditions: ["Booking deposit: € 400", "Balance 45 days prior to departure"],
-  cancellation: ["Standard European cancellation schedule."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: ["4 nights 4-star hotel with breakfast", "Architect guide and all museum passes"],
   notIncluded: ["Flights to Oslo", "Non-listed meals"],
   addons: ["Single supplement · € 390"],
@@ -1106,7 +1105,7 @@ const QATAR_EMIRATES_DETAIL = {
     "Dubai · 2 nights · 25hours Hotel One Central (5★) or similar",
   ],
   bookingConditions: ["Booking deposit: € 600", "Balance 60 days before departure"],
-  cancellation: ["Middle East package terms apply."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "6 nights 5-star hotel accommodations with breakfast",
     "Flight Doha–Abu Dhabi and private inter-emirate transfers",
@@ -1160,7 +1159,7 @@ const VENICE_WORKSHOP_DETAIL = {
   ],
   hotels: ["Venice · 4 nights · Hotel Ca' Pisani (4★) or similar"],
   bookingConditions: ["Booking deposit: € 400", "Balance 45 days prior to workshop"],
-  cancellation: ["Workshop tuition non-refundable within 30 days."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: ["4 nights 4-star hotel with breakfast", "Workshop studio space and drawing materials", "Water taxi and boat excursions"],
   notIncluded: ["Flights to Venice", "Personal meals"],
   addons: ["Single supplement · € 320"],
@@ -1210,7 +1209,7 @@ const COPENHAGEN_STUDY_DETAIL = {
   ],
   hotels: ["Copenhagen · 4 nights · Villa Copenhagen / citizenM Rådhuspladsen (4★) or similar"],
   bookingConditions: ["Booking deposit: € 350", "Balance 45 days prior to departure"],
-  cancellation: ["Standard European tour cancellation terms."],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
     "4 nights 4-star design hotel with Scandinavian buffet breakfast",
     "Architect tour guide and architectural bicycle rental for 3 days",
@@ -1221,103 +1220,103 @@ const COPENHAGEN_STUDY_DETAIL = {
   addons: ["Single supplement · € 370", "Travel & medical insurance · € 95"],
 };
 
-// 19. ARGENTINA & URUGUAY (12 Días)
+// 19. ARGENTINA & URUGUAY (12 Days)
 const ARGENTINA_PROGRAM = [
   {
-    date: "Día 1",
-    title: "Llegada a Buenos Aires y paseo por Recoleta",
-    body: "Llegada al Aeropuerto Internacional de Ezeiza en Buenos Aires y traslado privado a nuestro hotel.\n\nPaseo de orientación por Recoleta por la tarde, explorando la arquitectura de influencia francesa, el Cementerio de Recoleta y el Museo Nacional de Bellas Artes.",
+    date: "Day 1",
+    title: "Arrival in Buenos Aires & Recoleta Walk",
+    body: "Arrival at Ezeiza International Airport in Buenos Aires and private transfer to our hotel.\n\nAfternoon orientation walk through Recoleta, exploring classical French-influenced architecture, the Recoleta Cemetery, and the National Museum of Fine Arts.",
   },
   {
-    date: "Día 2",
-    title: "Buenos Aires Modernista: Clorindo Testa y Banco de Londres",
-    body: "Recorrido en profundidad por las obras maestras brutalistas de Clorindo Testa: el Banco de Londres y América del Sur (1966) con su monumental exoesqueleto de hormigón, y la Biblioteca Nacional.\n\nPor la tarde, visita al Teatro Colón y al Edificio Kavanagh (1936), el primer rascacielos de hormigón armado de América Latina.",
+    date: "Day 2",
+    title: "Modernist Buenos Aires: Clorindo Testa & Banco de Londres",
+    body: "In-depth tour of Clorindo Testa's Brutalist masterpieces: the Banco de Londres y América del Sur (1966) with its monumental concrete exoskeleton, and the Biblioteca Nacional.\n\nAfternoon visit to the Teatro Colón and the Kavanagh Building (1936), Latin America's first reinforced concrete skyscraper.",
   },
   {
-    date: "Día 3",
-    title: "Le Corbusier: Excursión a la Casa Curutchet",
-    body: "Excursión en autobús privado a La Plata para recorrer la Casa Curutchet de Le Corbusier (1953), Patrimonio de la Humanidad por la UNESCO y el único proyecto residencial construido por Le Corbusier en América del Sur.\n\nEstudio del brise-soleil, la rampa de acceso, el árbol interior integrado y la geometría de planta libre.",
+    date: "Day 3",
+    title: "Le Corbusier: Casa Curutchet Excursion",
+    body: "Private coach excursion to La Plata to tour Le Corbusier's Casa Curutchet (1953), a UNESCO World Heritage site and Le Corbusier's only built residential project in South America.\n\nStudy the brise-soleil, ramp promenade, integrated indoor tree, and free plan geometry.",
   },
   {
-    date: "Día 4",
-    title: "Regeneración de Puerto Madero y Colección Amalia Lacroze de Fortabat",
-    body: "Mañana de estudio sobre la regeneración urbana de los muelles de Puerto Madero, visitando el Puente de la Mujer de Santiago Calatrava.\n\nRecorrido por la Colección de Arte Amalia Lacroze de Fortabat de Rafael Viñoly, con sus lamas orientables de cristal curvo.",
+    date: "Day 4",
+    title: "Puerto Madero Regeneration & Amalia Lacroze de Fortabat Collection",
+    body: "Morning study of Puerto Madero urban docklands regeneration, visiting Santiago Calatrava's Puente de la Mujer.\n\nTour Rafael Viñoly's Colección de Arte Amalia Lacroze de Fortabat with its operable curved glass louvers.",
   },
   {
-    date: "Día 5",
-    title: "Hidrocarburo a través del Río de la Plata hacia Colonia del Sacramento",
-    body: "Embarque en el ferry Buquebus cruzando el Río de la Plata hacia Colonia del Sacramento, Uruguay.\n\nPaseo arquitectónico guiado por el casco histórico Patrimonio de la Humanidad por la UNESCO, examinando las fortificaciones de piedra coloniales portuguesas y españolas.",
+    date: "Day 5",
+    title: "Hydro-Ferry across Río de la Plata to Colonia del Sacramento",
+    body: "Board the Buquebus ferry across the Río de la Plata to Colonia del Sacramento, Uruguay.\n\nGuided architectural walk through the UNESCO World Heritage historic quarter, examining Portuguese and Spanish colonial stone fortifications and cobblestone streets.",
   },
   {
-    date: "Día 6",
-    title: "Ruta costera panorámica a Montevideo",
-    body: "Viaje en autobús privado por la costa uruguaya hacia Montevideo.\n\nCheck-in en nuestro hotel y recorrido introductorio por el paseo marítimo de la Rambla hasta la Plaza Independencia y el Palacio Salvo.",
+    date: "Day 6",
+    title: "Scenic Coastal Drive to Montevideo",
+    body: "Private coach journey along the Uruguayan coast to Montevideo.\n\nCheck in to our hotel and take an introductory tour along the Rambla waterfront promenade to Plaza Independencia and the Palacio Salvo.",
   },
   {
-    date: "Día 7",
-    title: "Obras maestras de Eladio Dieste: Bóvedas Gaussianas y Ladrillo Armado",
-    body: "Día completo dedicado a estudiar la revolucionaria ingeniería de ladrillo estructural de Eladio Dieste: la Iglesia de Cristo Obrero en Atlántida (Patrimonio de la Humanidad UNESCO) con sus muros ondulados de ladrillo y bóvedas gaussianas.\n\nPor la tarde, visita a los silos y terminal de autobuses de Dieste en Durazno.",
+    date: "Day 7",
+    title: "Eladio Dieste Masterworks: Gaussian Vaults & Reinforced Brick",
+    body: "Full-day pilgrimage studying the revolutionary structural brick engineering of Eladio Dieste: the Church of Christ the Worker in Atlántida (UNESCO World Heritage) with its undulating brick walls and double-curved Gaussian vaults.\n\nIn the afternoon, visit Dieste's Durazno silo/bus terminal structures and Montevideo brick works.",
   },
   {
-    date: "Día 8",
-    title: "Modernismo en Montevideo: Julio Vilamajó y Facultad de Arquitectura",
-    body: "Visita por la mañana a la Casa-Museo Julio Vilamajó, experimentando la residencia personal del maestro del modernismo uruguayo.\n\nRecorrido por la Facultad de Arquitectura de la Universidad de la República y conjuntos residenciales modernos de Román Fresnedo Siri.",
+    date: "Day 8",
+    title: "Montevideo Modernism: Julio Vilamajó & Faculty of Architecture",
+    body: "Morning visit to the Julio Vilamajó Home-Museum, experiencing the master Uruguayan modernist's personal residence.\n\nTour the Faculty of Architecture at Universidad de la República and modern residential housing ensembles by Román Fresnedo Siri.",
   },
   {
-    date: "Día 9",
-    title: "Punta del Este y Casapueblo",
-    body: "Excursión a la península costera de Punta del Este. Visita a Casapueblo, la extravagante ciudadela escultórica de Carlos Páez Vilaró con vistas al Océano Atlántico.\n\nPor la tarde, recorrido por residencias playeras contemporáneas de arquitectos uruguayos como Diego Montero y Martín Gómez.",
+    date: "Day 9",
+    title: "Punta del Este & Casapueblo",
+    body: "Excursion to the coastal peninsula of Punta del Este. Visit Carlos Páez Vilaró's whimsical sculptural citadel Casapueblo overlooking the Atlantic Ocean.\n\nIn the afternoon, tour contemporary beach residences by Uruguayan architects including Diego Montero and Martin Gomez.",
   },
   {
-    date: "Día 10",
+    date: "Day 10",
     title: "MACA: Museo de Arte Contemporáneo Atchugarry",
-    body: "Visita detallada al MACA (Museo de Arte Contemporáneo Atchugarry) diseñado por Carlos Ott en Manantiales, destacando su cubierta de madera curvada y su parque de esculturas internacional.\n\nRecorrido por la tarde por bodegas de arquitectura contemporánea en la región de Maldonado.",
+    body: "In-depth visit to the MACA (Museo de Arte Contemporáneo Atchugarry) designed by Carlos Ott in Manantiales, featuring its sweeping timber roof structure and international sculpture park.\n\nAfternoon tour of contemporary winery architecture in the Maldonado region.",
   },
   {
-    date: "Día 11",
-    title: "Regreso a Buenos Aires y Cena de Despedida",
-    body: "Regreso en ferry o vuelo a Buenos Aires por la mañana. Tarde libre para exploración independiente por San Telmo o Palermo Soho.\n\nPor la noche, cena de despedida con asado argentino y espectáculo de tango en vivo.",
+    date: "Day 11",
+    title: "Return to Buenos Aires & Farewell Dinner",
+    body: "Morning ferry or flight back to Buenos Aires. Free afternoon for independent exploration of San Telmo or Palermo Soho.\n\nIn the evening, gather for our farewell Argentine steakhouse dinner and live tango performance.",
   },
   {
-    date: "Día 12",
-    title: "Salida de Buenos Aires",
-    body: "Mañana de visita al MALBA (Museo de Arte Latinoamericano de Buenos Aires) diseñado por AFT Arquitectos.\n\nTraslado al Aeropuerto Internacional de Ezeiza para vuelos de regreso.",
+    date: "Day 12",
+    title: "Buenos Aires Departure",
+    body: "Morning visit to the MALBA (Museo de Arte Latinoamericano de Buenos Aires) designed by AFT Arquitectos.\n\nTransfer to Ezeiza International Airport for return flights.",
   },
 ];
 
 const ARGENTINA_DETAIL = {
   intro:
-    "Un viaje arquitectónico de 12 días a ambos lados del Río de la Plata. Descubra los iconos brutalistas de Buenos Aires de Clorindo Testa, la Casa Curutchet de Le Corbusier (UNESCO), las bóvedas de ladrillo armado de Eladio Dieste en Uruguay y el museo MACA de Carlos Ott.",
-  participants: "16 máx",
+    "A 12-day architectural voyage across the two shores of the Río de la Plata. Discover Buenos Aires's Brutalist icons by Clorindo Testa, Le Corbusier's UNESCO-listed Casa Curutchet, Eladio Dieste's revolutionary reinforced brick vaults in Uruguay, and Carlos Ott's MACA museum.",
+  participants: "16 max",
   highlightsTag: "Le Corbusier · Clorindo Testa · Eladio Dieste · Rafael Viñoly · Carlos Ott",
   program: ARGENTINA_PROGRAM,
   highlights: [
-    "Facultad de Arquitectura, Diseño y Urbanismo, Montevideo",
-    "Iglesia de Cristo Obrero – Eladio Dieste",
-    "Casa Curutchet – Le Corbusier",
-    "Casa-Taller para Artistas – Antonio Bonet",
-    "Casa sobre el Arroyo – Amancio Williams y Delfina Gálvez Bunge",
+    "Faculty of Architecture, Design, and Urbanism, Montevideo",
+    "Christ the Worker Church – Eladio Dieste",
+    "Curutchet House – Le Corbusier",
+    "House-Studio for Artists – Antonio Bonet",
+    "House Over the Stream – Amancio Williams and Delfina Gálvez Bunge",
   ],
   hotels: [],
-  bookingConditions: ["Depósito de reserva: € 550", "Saldo 60 días antes de la salida"],
-  cancellation: ["Se aplican condiciones de cancelación estándar para paquetes en Sudamérica."],
+  bookingConditions: ["Booking deposit: € 550", "Balance 60 days before departure"],
+  cancellation: BOOKING_CONDITIONS_CANCELLATION,
   included: [
-    "11 noches de alojamiento en hoteles 4/5 estrellas con desayuno diario",
-    "Billetes de hidrofoil Buquebus Buenos Aires–Colonia–Montevideo",
-    "Guía arquitecto durante todas las excursiones y entradas a museos",
-    "Permisos para Casa Curutchet y monumentos de Dieste",
-    "Cena de despedida con asado argentino y noche de tango",
+    "11 nights 4/5-star hotel accommodations with daily breakfast",
+    "Buquebus hydro-ferry tickets Buenos Aires–Colonia–Montevideo",
+    "Architect guide throughout all excursions and museum admissions",
+    "Casa Curutchet and Dieste monument permits",
+    "Farewell Argentine steak dinner and tango evening",
   ],
-  notIncluded: ["Vuelos internacionales a Buenos Aires", "Gastos personales"],
+  notIncluded: ["International flights to Buenos Aires", "Personal expenses"],
   addons: [
-    "Suplemento habitación individual · € 495",
-    "Seguro · € 150",
+    "Single room supplement · € 495",
+    "Insurance · € 150",
     "eSim · € 65",
   ],
   addonsDetailed: [
-    { id: "addon-single-room", name: "Suplemento habitación individual", price: 495, currency: "EUR", description: "Disponible hasta el 5 de nov. de 2026" },
-    { id: "addon-insurance", name: "Seguro", price: 150, currency: "EUR", description: "Seguro de cancelación, médico y de equipaje" },
-    { id: "addon-esim", name: "eSim", price: 65, currency: "EUR", description: "Datos de internet e-SIM" },
+    { id: "addon-single-room", name: "Single room supplement", price: 495, currency: "EUR", description: "Available until Nov 5, 2026" },
+    { id: "addon-insurance", name: "Insurance", price: 150, currency: "EUR", description: "Cancellation, medical and luggage insurance" },
+    { id: "addon-esim", name: "eSim", price: 65, currency: "EUR", description: "e-SIM internet data" },
   ],
 };
 
@@ -1328,129 +1327,129 @@ export const TRIPS: Trip[] = [
     destination: "Argentina + Uruguay",
     country: "Argentina · Uruguay",
     image: brasilia,
-    month: "Noviembre",
-    dates: "18 — 29 de noviembre de 2026",
+    month: "November",
+    dates: "18 — 29 November 2026",
     price: "€ 3.850",
     status: "Open",
-    duration: "12 días",
+    duration: "12 days",
     departures: [
-      { tourId: "arg-01", date: "2026-11-18T00:00:00Z", returnDate: "2026-11-29T00:00:00Z", availableSlots: 16 },
+      { tourId: "arg-01", date: "2026-11-18T00:00:00Z", returnDate: "2026-11-29T00:00:00Z", availableSlots: 16 }
     ],
-    ...ARGENTINA_DETAIL,
+    ...ARGENTINA_DETAIL
   },
   {
     slug: "a-journey-through-moroccan-architecture-rabat-casablanca-marrakech",
-    destination: "Casablanca y Rabat",
-    country: "Marruecos",
+    destination: "Casablanca & Rabat",
+    country: "Morocco",
     image: marrakech,
-    month: "Diciembre",
-    dates: "5 — 10 de diciembre de 2026",
+    month: "December",
+    dates: "5 — 10 December 2026",
     price: "€ 1.900",
     status: "Open",
-    duration: "6 días",
+    duration: "6 days",
     departures: [
-      { tourId: "mor-01", date: "2026-12-05T00:00:00Z", returnDate: "2026-12-10T00:00:00Z", availableSlots: 16 },
+      { tourId: "mor-01", date: "2026-12-05T00:00:00Z", returnDate: "2026-12-10T00:00:00Z", availableSlots: 16 }
     ],
-    ...MOROCCO_DETAIL,
+    ...MOROCCO_DETAIL
   },
   {
     slug: "architectural-trip-to-brazil",
-    destination: "Viaje Arquitectónico a Brasil - Edición Especial Inhotim",
-    country: "Brasil",
+    destination: "Architectural Trip to Brazil - Special Inhotim Edition",
+    country: "Brazil",
     image: brasilia,
-    month: "Octubre",
-    dates: "15 — 23 Octubre 2026",
+    month: "October",
+    dates: "15 — 23 October 2026",
     price: "€ 3.450",
     status: "Open",
-    duration: "9 días",
+    duration: "9 days",
     departures: [
       { tourId: "bra-01", date: "2026-10-15T00:00:00Z", returnDate: "2026-10-23T00:00:00Z", availableSlots: 16 }
     ],
-    ...BRAZIL_DETAIL,
+    ...BRAZIL_DETAIL
   },
   {
     slug: "brazilian-architecture-niemeyer",
-    destination: "Arquitectura brasileña: Brasilia, São Paulo y Río de Janeiro",
-    country: "Brasil",
+    destination: "Brazilian architecture: Brasilia, São Paulo and Rio de Janeiro",
+    country: "Brazil",
     image: brasilia,
-    month: "Fechas a petición",
-    dates: "Fechas a petición",
-    price: "A petición",
+    month: "Dates on request",
+    dates: "Dates on request",
+    price: "On request",
     status: "Open",
-    duration: "9 días",
+    duration: "9 days",
     departures: [],
-    ...BRAZIL_DETAIL,
+    ...BRAZIL_DETAIL
   },
   {
     slug: "japan",
-    destination: "Japón",
-    country: "Japón",
+    destination: "Japan",
+    country: "Japan",
     image: tokyo,
-    month: "Fechas a petición",
-    dates: "Fechas a petición",
-    price: "A petición",
-    status: "Fechas a petición",
-    duration: "12 días",
+    month: "Dates on request",
+    dates: "Dates on request",
+    price: "On request",
+    status: "Dates on request",
+    duration: "12 days",
     departures: [],
-    ...JAPAN_DETAIL,
+    ...JAPAN_DETAIL
   },
   {
     slug: "trip-architecture-south-of-france",
-    destination: "Sur de Francia",
-    country: "Francia",
+    destination: "South of France",
+    country: "France",
     image: mexico,
-    month: "Abril",
-    dates: "20 — 24 de abril de 2027",
+    month: "April",
+    dates: "20 — 24 April 2027",
     price: "€ 1.400",
     status: "Open",
-    duration: "5 días",
+    duration: "5 days",
     departures: [
-      { tourId: "fra-01", date: "2027-04-20T00:00:00Z", returnDate: "2027-04-24T00:00:00Z", availableSlots: 15 },
+      { tourId: "fra-01", date: "2027-04-20T00:00:00Z", returnDate: "2027-04-24T00:00:00Z", availableSlots: 15 }
     ],
-    ...SOUTH_FRANCE_DETAIL,
+    ...SOUTH_FRANCE_DETAIL
   },
   {
     slug: "architecture-trip-to-chicago",
     destination: "Chicago",
-    country: "EE.UU.",
+    country: "USA",
     image: chicago,
-    month: "Mayo",
-    dates: "8 — 15 de mayo de 2027",
+    month: "May",
+    dates: "8 — 15 May 2027",
     price: "€ 2.850",
     status: "Open",
-    duration: "8 días",
+    duration: "8 days",
     departures: [
-      { tourId: "chi-01", date: "2027-05-08T00:00:00Z", returnDate: "2027-05-15T00:00:00Z", availableSlots: 20 },
+      { tourId: "chi-01", date: "2027-05-08T00:00:00Z", returnDate: "2027-05-15T00:00:00Z", availableSlots: 20 }
     ],
-    ...CHICAGO_DETAIL,
+    ...CHICAGO_DETAIL
   },
   {
     slug: "architecture-trip-to-helsinki-alvar-aalto",
-    destination: "Finlandia · Aalto",
-    country: "Finlandia",
+    destination: "Finland · Aalto",
+    country: "Finland",
     image: copenhagen,
-    month: "Junio",
-    dates: "5 — 13 de junio de 2027",
+    month: "June",
+    dates: "5 — 13 June 2027",
     price: "€ 2.650",
-    // Viaje con precio y fechas — Abierto. La ficha « Finland: Alvar Aalto » bajo petición es la del catálogo.
+    // Priced, dated trip — Open. The on-request "Finland: Alvar Aalto" listing is the catalog one.
     status: "Open",
-    duration: "9 días",
+    duration: "9 days",
     departures: [
       { tourId: "bf0ea578-8b65-45df-8d54-06fd0c667659", date: "2026-08-22T00:00:00Z", returnDate: "2026-08-30T00:00:00Z", availableSlots: 11 },
-      { tourId: "ecd7488b-0775-4f07-9646-8b9c68b4ee08", date: "2027-06-05T00:00:00Z", returnDate: "2027-06-13T00:00:00Z", availableSlots: 16 },
+      { tourId: "ecd7488b-0775-4f07-9646-8b9c68b4ee08", date: "2027-06-05T00:00:00Z", returnDate: "2027-06-13T00:00:00Z", availableSlots: 16 }
     ],
-    ...FINLAND_DETAIL,
+    ...FINLAND_DETAIL
   },
   {
     slug: "architecture-trip-to-japan-2",
-    destination: "Viaje de arquitectura a Japón: Tradición + Contemporáneo",
-    country: "Japón",
+    destination: "Architecture trip to Japan: Tradition + Contemporary",
+    country: "Japan",
     image: tokyo,
-    month: "Marzo",
-    dates: "17 — 28 Marzo 2027",
+    month: "March",
+    dates: "17 — 28 March 2027",
     price: "€ 3.850",
     status: "Open",
-    duration: "12 días",
+    duration: "12 days",
     departures: [
       { tourId: "a9a91735-a2e3-4fe7-9199-b73964559054", date: "2027-03-17T00:00:00Z", returnDate: "2027-03-28T00:00:00Z", availableSlots: 25 }
     ],
@@ -1458,34 +1457,33 @@ export const TRIPS: Trip[] = [
   },
   {
     slug: "architecture-trip-to-japan-tradition-contemporary-copy",
-    destination: "Japón · Tradición y Contemporáneo",
-    country: "Japón",
+    destination: "Japan · Tradition & Contemporary",
+    country: "Japan",
     image: tokyo,
-    month: "Marzo",
-    dates: "17 — 28 de marzo de 2027",
+    month: "March",
+    dates: "17 — 28 March 2027",
     price: "€ 3.850",
     status: "Open",
-    duration: "12 días",
+    duration: "12 days",
     departures: [
-      { tourId: "a9a91735-a2e3-4fe7-9199-b73964559054", date: "2027-03-17T00:00:00Z", returnDate: "2027-03-28T00:00:00Z", availableSlots: 25 },
+      { tourId: "a9a91735-a2e3-4fe7-9199-b73964559054", date: "2027-03-17T00:00:00Z", returnDate: "2027-03-28T00:00:00Z", availableSlots: 25 }
     ],
-    ...JAPAN_DETAIL,
+    ...JAPAN_DETAIL
   },
 
   // Non-scheduled legacy catalog trips
-  { slug: "chicago", destination: "Chicago", country: "EE.UU.", image: chicago, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "8 días", departures: [], ...CHICAGO_DETAIL },
-  { slug: "china", destination: "China", country: "China", image: tokyo, month: "—", dates: "Fechas a petición", price: "€ 4.750", status: "Completed", duration: "14 días", departures: [], ...CHINA_DETAIL },
-  { slug: "barcelona-uia", destination: "Barcelona · UIA", country: "España", image: barcelona, month: "—", dates: "Fechas a petición", price: "€ 1.900", status: "Completed", duration: "6 días", departures: [], ...BARCELONA_DETAIL },
-  { slug: "milan-salone", destination: "Milán · Salone", country: "Italia", image: porto, month: "—", dates: "Fechas a petición", price: "€ 850", status: "Completed", duration: "4 días", departures: [], ...MILAN_DETAIL },
-  { slug: "seattle-vancouver", destination: "Seattle y Vancouver", country: "EE.UU. · Canadá", image: chicago, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "9 días", departures: [], ...SEATTLE_VANCOUVER_DETAIL },
-  { slug: "andalusia", destination: "Andalucía", country: "España", image: barcelona, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "6 días", departures: [], ...ANDALUSIA_DETAIL },
-  { slug: "venice-2025", destination: "Venecia Bienal", country: "Italia", image: porto, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "4 días", departures: [], ...VENICE_BIENNALE_DETAIL },
-  { slug: "venice-2024", destination: "Venecia · Arte", country: "Italia", image: porto, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "4 días", departures: [], ...VENICE_ARTE_DETAIL },
-  { slug: "milan-2024", destination: "Milán · Diseño", country: "Italia", image: tokyo, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "4 días", departures: [], ...MILAN_DESIGN_DETAIL },
-  { slug: "oslo", destination: "Oslo", country: "Noruega", image: copenhagen, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "5 días", departures: [], ...OSLO_DETAIL },
-  { slug: "qatar-emirates", destination: "Catar y Emiratos", country: "Oriente Medio", image: marrakech, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "7 días", departures: [], ...QATAR_EMIRATES_DETAIL },
-  { slug: "venice-workshop", destination: "Venecia · Taller", country: "Italia", image: mexico, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "5 días", departures: [], ...VENICE_WORKSHOP_DETAIL },
-  { slug: "copenhagen-study", destination: "Copenhague · Estudio", country: "Dinamarca", image: chicago, month: "—", dates: "Fechas a petición", price: "A petición", status: "Completed", duration: "5 días", departures: [], ...COPENHAGEN_STUDY_DETAIL },
+  { slug: "china", destination: "China", country: "China", image: tokyo, month: "—", dates: "Dates on request", price: "€ 4.750", status: "Completed", duration: "14 days", departures: [], ...CHINA_DETAIL },
+  { slug: "barcelona-uia", destination: "Barcelona · UIA", country: "Spain", image: barcelona, month: "—", dates: "Dates on request", price: "€ 1.900", status: "Completed", duration: "6 days", departures: [], ...BARCELONA_DETAIL },
+  { slug: "milan-salone", destination: "Milan · Salone", country: "Italy", image: porto, month: "—", dates: "Dates on request", price: "€ 850", status: "Completed", duration: "4 days", departures: [], ...MILAN_DETAIL },
+  { slug: "seattle-vancouver", destination: "Seattle & Vancouver", country: "USA · Canada", image: chicago, month: "—", dates: "Dates on request", price: "On request", status: "Completed", duration: "9 days", departures: [], ...SEATTLE_VANCOUVER_DETAIL },
+  { slug: "andalusia", destination: "Andalusia", country: "Spain", image: barcelona, month: "—", dates: "Dates on request", price: "On request", status: "Completed", duration: "6 days", departures: [], ...ANDALUSIA_DETAIL },
+  { slug: "venice-2025", destination: "Venice Biennale", country: "Italy", image: porto, month: "—", dates: "Dates on request", price: "On request", status: "Completed", duration: "4 days", departures: [], ...VENICE_BIENNALE_DETAIL },
+  { slug: "venice-2024", destination: "Venice · Arte", country: "Italy", image: porto, month: "—", dates: "Dates on request", price: "On request", status: "Completed", duration: "4 days", departures: [], ...VENICE_ARTE_DETAIL },
+  { slug: "milan-2024", destination: "Milan · Design", country: "Italy", image: tokyo, month: "—", dates: "Dates on request", price: "On request", status: "Completed", duration: "4 days", departures: [], ...MILAN_DESIGN_DETAIL },
+  { slug: "oslo", destination: "Oslo", country: "Norway", image: copenhagen, month: "—", dates: "Dates on request", price: "On request", status: "Completed", duration: "5 days", departures: [], ...OSLO_DETAIL },
+  { slug: "qatar-emirates", destination: "Qatar & Emirates", country: "Middle East", image: marrakech, month: "—", dates: "Dates on request", price: "On request", status: "Completed", duration: "7 days", departures: [], ...QATAR_EMIRATES_DETAIL },
+  { slug: "venice-workshop", destination: "Venice · Workshop", country: "Italy", image: mexico, month: "—", dates: "Dates on request", price: "On request", status: "Completed", duration: "5 days", departures: [], ...VENICE_WORKSHOP_DETAIL },
+  { slug: "copenhagen-study", destination: "Copenhagen · Study", country: "Denmark", image: chicago, month: "—", dates: "Dates on request", price: "On request", status: "Completed", duration: "5 days", departures: [], ...COPENHAGEN_STUDY_DETAIL },
 ];
 
 export function getTrip(slug: string) {

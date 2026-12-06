@@ -16,11 +16,16 @@ import { Route as ContactRouteImport } from './routes/contact'
 import { Route as CreateTripRouteImport } from './routes/create-trip'
 import { Route as DestinationsRouteImport } from './routes/destinations'
 import { Route as LegalNoteRouteImport } from './routes/legal-note'
+import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as RegisterRouteImport } from './routes/register'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as ServicesRouteImport } from './routes/services'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as TripsRouteImport } from './routes/trips'
+import { Route as WorldMapDotsvgRouteImport } from './routes/world-map[.]svg'
 import { Route as BookSlugRouteImport } from './routes/book.$slug'
+import { Route as DestinationsRegionRouteImport } from './routes/destinations_.$region'
 import { Route as MakeYourOwnTripIndexRouteImport } from './routes/make-your-own-trip.index'
 import { Route as MakeYourOwnTripSlugRouteImport } from './routes/make-your-own-trip.$slug'
 import { Route as PagesSlugRouteImport } from './routes/pages.$slug'
@@ -29,6 +34,8 @@ import { Route as TripsSlugRouteImport } from './routes/trips.$slug'
 import { Route as TripsNextDeparturesRouteImport } from './routes/trips.next-departures'
 import { Route as MakeYourOwnTripSlugIndexRouteImport } from './routes/make-your-own-trip.$slug.index'
 import { Route as MakeYourOwnTripSlugBookRouteImport } from './routes/make-your-own-trip.$slug.book'
+import { Route as MyTripTasksTokenRouteImport } from './routes/my-trip.tasks.$token'
+import { Route as TripsSlugProgrammeRouteImport } from './routes/trips_.$slug.programme'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -65,6 +72,11 @@ const LegalNoteRoute = LegalNoteRouteImport.update({
   path: '/legal-note',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
+  id: '/llms.txt',
+  path: '/llms.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -75,9 +87,19 @@ const RegisterRoute = RegisterRouteImport.update({
   path: '/register',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ServicesRoute = ServicesRouteImport.update({
   id: '/services',
   path: '/services',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TripsRoute = TripsRouteImport.update({
@@ -85,9 +107,19 @@ const TripsRoute = TripsRouteImport.update({
   path: '/trips',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorldMapDotsvgRoute = WorldMapDotsvgRouteImport.update({
+  id: '/world-map.svg',
+  path: '/world-map.svg',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BookSlugRoute = BookSlugRouteImport.update({
   id: '/book/$slug',
   path: '/book/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DestinationsRegionRoute = DestinationsRegionRouteImport.update({
+  id: '/destinations_/$region',
+  path: '/destinations/$region',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MakeYourOwnTripIndexRoute = MakeYourOwnTripIndexRouteImport.update({
@@ -131,6 +163,16 @@ const MakeYourOwnTripSlugBookRoute = MakeYourOwnTripSlugBookRouteImport.update({
   path: '/book',
   getParentRoute: () => MakeYourOwnTripSlugRoute,
 } as any)
+const MyTripTasksTokenRoute = MyTripTasksTokenRouteImport.update({
+  id: '/my-trip/tasks/$token',
+  path: '/my-trip/tasks/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TripsSlugProgrammeRoute = TripsSlugProgrammeRouteImport.update({
+  id: '/trips_/$slug/programme',
+  path: '/trips/$slug/programme',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -140,11 +182,16 @@ export interface FileRoutesByFullPath {
   '/create-trip': typeof CreateTripRoute
   '/destinations': typeof DestinationsRoute
   '/legal-note': typeof LegalNoteRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/trips': typeof TripsRouteWithChildren
+  '/world-map.svg': typeof WorldMapDotsvgRoute
   '/book/$slug': typeof BookSlugRoute
+  '/destinations/$region': typeof DestinationsRegionRoute
   '/make-your-own-trip/$slug': typeof MakeYourOwnTripSlugRouteWithChildren
   '/pages/$slug': typeof PagesSlugRoute
   '/trips/$slug': typeof TripsSlugRoute
@@ -152,6 +199,8 @@ export interface FileRoutesByFullPath {
   '/make-your-own-trip/': typeof MakeYourOwnTripIndexRoute
   '/trips/': typeof TripsIndexRoute
   '/make-your-own-trip/$slug/book': typeof MakeYourOwnTripSlugBookRoute
+  '/my-trip/tasks/$token': typeof MyTripTasksTokenRoute
+  '/trips/$slug/programme': typeof TripsSlugProgrammeRoute
   '/make-your-own-trip/$slug/': typeof MakeYourOwnTripSlugIndexRoute
 }
 export interface FileRoutesByTo {
@@ -162,16 +211,23 @@ export interface FileRoutesByTo {
   '/create-trip': typeof CreateTripRoute
   '/destinations': typeof DestinationsRoute
   '/legal-note': typeof LegalNoteRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/world-map.svg': typeof WorldMapDotsvgRoute
   '/book/$slug': typeof BookSlugRoute
+  '/destinations/$region': typeof DestinationsRegionRoute
   '/pages/$slug': typeof PagesSlugRoute
   '/trips/$slug': typeof TripsSlugRoute
   '/trips/next-departures': typeof TripsNextDeparturesRoute
   '/make-your-own-trip': typeof MakeYourOwnTripIndexRoute
   '/trips': typeof TripsIndexRoute
   '/make-your-own-trip/$slug/book': typeof MakeYourOwnTripSlugBookRoute
+  '/my-trip/tasks/$token': typeof MyTripTasksTokenRoute
+  '/trips/$slug/programme': typeof TripsSlugProgrammeRoute
   '/make-your-own-trip/$slug': typeof MakeYourOwnTripSlugIndexRoute
 }
 export interface FileRoutesById {
@@ -183,11 +239,16 @@ export interface FileRoutesById {
   '/create-trip': typeof CreateTripRoute
   '/destinations': typeof DestinationsRoute
   '/legal-note': typeof LegalNoteRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/services': typeof ServicesRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/trips': typeof TripsRouteWithChildren
+  '/world-map.svg': typeof WorldMapDotsvgRoute
   '/book/$slug': typeof BookSlugRoute
+  '/destinations_/$region': typeof DestinationsRegionRoute
   '/make-your-own-trip/$slug': typeof MakeYourOwnTripSlugRouteWithChildren
   '/pages/$slug': typeof PagesSlugRoute
   '/trips/$slug': typeof TripsSlugRoute
@@ -195,6 +256,8 @@ export interface FileRoutesById {
   '/make-your-own-trip/': typeof MakeYourOwnTripIndexRoute
   '/trips/': typeof TripsIndexRoute
   '/make-your-own-trip/$slug/book': typeof MakeYourOwnTripSlugBookRoute
+  '/my-trip/tasks/$token': typeof MyTripTasksTokenRoute
+  '/trips_/$slug/programme': typeof TripsSlugProgrammeRoute
   '/make-your-own-trip/$slug/': typeof MakeYourOwnTripSlugIndexRoute
 }
 export interface FileRouteTypes {
@@ -207,11 +270,16 @@ export interface FileRouteTypes {
     | '/create-trip'
     | '/destinations'
     | '/legal-note'
+    | '/llms.txt'
     | '/login'
     | '/register'
+    | '/robots.txt'
     | '/services'
+    | '/sitemap.xml'
     | '/trips'
+    | '/world-map.svg'
     | '/book/$slug'
+    | '/destinations/$region'
     | '/make-your-own-trip/$slug'
     | '/pages/$slug'
     | '/trips/$slug'
@@ -219,6 +287,8 @@ export interface FileRouteTypes {
     | '/make-your-own-trip/'
     | '/trips/'
     | '/make-your-own-trip/$slug/book'
+    | '/my-trip/tasks/$token'
+    | '/trips/$slug/programme'
     | '/make-your-own-trip/$slug/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -229,16 +299,23 @@ export interface FileRouteTypes {
     | '/create-trip'
     | '/destinations'
     | '/legal-note'
+    | '/llms.txt'
     | '/login'
     | '/register'
+    | '/robots.txt'
     | '/services'
+    | '/sitemap.xml'
+    | '/world-map.svg'
     | '/book/$slug'
+    | '/destinations/$region'
     | '/pages/$slug'
     | '/trips/$slug'
     | '/trips/next-departures'
     | '/make-your-own-trip'
     | '/trips'
     | '/make-your-own-trip/$slug/book'
+    | '/my-trip/tasks/$token'
+    | '/trips/$slug/programme'
     | '/make-your-own-trip/$slug'
   id:
     | '__root__'
@@ -249,11 +326,16 @@ export interface FileRouteTypes {
     | '/create-trip'
     | '/destinations'
     | '/legal-note'
+    | '/llms.txt'
     | '/login'
     | '/register'
+    | '/robots.txt'
     | '/services'
+    | '/sitemap.xml'
     | '/trips'
+    | '/world-map.svg'
     | '/book/$slug'
+    | '/destinations_/$region'
     | '/make-your-own-trip/$slug'
     | '/pages/$slug'
     | '/trips/$slug'
@@ -261,6 +343,8 @@ export interface FileRouteTypes {
     | '/make-your-own-trip/'
     | '/trips/'
     | '/make-your-own-trip/$slug/book'
+    | '/my-trip/tasks/$token'
+    | '/trips_/$slug/programme'
     | '/make-your-own-trip/$slug/'
   fileRoutesById: FileRoutesById
 }
@@ -272,14 +356,21 @@ export interface RootRouteChildren {
   CreateTripRoute: typeof CreateTripRoute
   DestinationsRoute: typeof DestinationsRoute
   LegalNoteRoute: typeof LegalNoteRoute
+  LlmsDottxtRoute: typeof LlmsDottxtRoute
   LoginRoute: typeof LoginRoute
   RegisterRoute: typeof RegisterRoute
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
   ServicesRoute: typeof ServicesRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TripsRoute: typeof TripsRouteWithChildren
+  WorldMapDotsvgRoute: typeof WorldMapDotsvgRoute
   BookSlugRoute: typeof BookSlugRoute
+  DestinationsRegionRoute: typeof DestinationsRegionRoute
   MakeYourOwnTripSlugRoute: typeof MakeYourOwnTripSlugRouteWithChildren
   PagesSlugRoute: typeof PagesSlugRoute
   MakeYourOwnTripIndexRoute: typeof MakeYourOwnTripIndexRoute
+  MyTripTasksTokenRoute: typeof MyTripTasksTokenRoute
+  TripsSlugProgrammeRoute: typeof TripsSlugProgrammeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -333,6 +424,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LegalNoteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/llms.txt': {
+      id: '/llms.txt'
+      path: '/llms.txt'
+      fullPath: '/llms.txt'
+      preLoaderRoute: typeof LlmsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
@@ -347,11 +445,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RegisterRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/services': {
       id: '/services'
       path: '/services'
       fullPath: '/services'
       preLoaderRoute: typeof ServicesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/trips': {
@@ -361,11 +473,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TripsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/world-map.svg': {
+      id: '/world-map.svg'
+      path: '/world-map.svg'
+      fullPath: '/world-map.svg'
+      preLoaderRoute: typeof WorldMapDotsvgRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/book/$slug': {
       id: '/book/$slug'
       path: '/book/$slug'
       fullPath: '/book/$slug'
       preLoaderRoute: typeof BookSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/destinations_/$region': {
+      id: '/destinations_/$region'
+      path: '/destinations/$region'
+      fullPath: '/destinations/$region'
+      preLoaderRoute: typeof DestinationsRegionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/make-your-own-trip/': {
@@ -424,6 +550,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MakeYourOwnTripSlugBookRouteImport
       parentRoute: typeof MakeYourOwnTripSlugRoute
     }
+    '/my-trip/tasks/$token': {
+      id: '/my-trip/tasks/$token'
+      path: '/my-trip/tasks/$token'
+      fullPath: '/my-trip/tasks/$token'
+      preLoaderRoute: typeof MyTripTasksTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/trips_/$slug/programme': {
+      id: '/trips_/$slug/programme'
+      path: '/trips/$slug/programme'
+      fullPath: '/trips/$slug/programme'
+      preLoaderRoute: typeof TripsSlugProgrammeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -462,14 +602,21 @@ const rootRouteChildren: RootRouteChildren = {
   CreateTripRoute: CreateTripRoute,
   DestinationsRoute: DestinationsRoute,
   LegalNoteRoute: LegalNoteRoute,
+  LlmsDottxtRoute: LlmsDottxtRoute,
   LoginRoute: LoginRoute,
   RegisterRoute: RegisterRoute,
+  RobotsDottxtRoute: RobotsDottxtRoute,
   ServicesRoute: ServicesRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   TripsRoute: TripsRouteWithChildren,
+  WorldMapDotsvgRoute: WorldMapDotsvgRoute,
   BookSlugRoute: BookSlugRoute,
+  DestinationsRegionRoute: DestinationsRegionRoute,
   MakeYourOwnTripSlugRoute: MakeYourOwnTripSlugRouteWithChildren,
   PagesSlugRoute: PagesSlugRoute,
   MakeYourOwnTripIndexRoute: MakeYourOwnTripIndexRoute,
+  MyTripTasksTokenRoute: MyTripTasksTokenRoute,
+  TripsSlugProgrammeRoute: TripsSlugProgrammeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

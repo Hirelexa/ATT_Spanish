@@ -1,4 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { resolvePalette, usePalette } from "@/lib/palette";
+import { fetchCmsPage, fetchSeoOverrides, getCmsSection } from "@/lib/api";
+import { parseMainMenu } from "@/lib/siteMenu";
+import { setSeoOverrides, type SeoOverrideMap } from "@/lib/seoOverrides";
 import {
   Outlet,
   Link,
@@ -12,19 +16,39 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { subscribeRealtime } from "../lib/realtime";
-import { ORGANIZATION_SCHEMA, WEBSITE_SCHEMA, canonicalUrl } from "../lib/seo";
+import {
+  buildHead,
+  graphJsonLd,
+  hreflangLinks,
+  organizationJsonLd,
+  websiteJsonLd,
+} from "../lib/seo";
+import { loadAnalytics, onConsentChange, trackPageView } from "../lib/analytics";
+import { ConsentBanner } from "../components/site/ConsentBanner";
+import { cmsLang, getSiteLang } from "../lib/i18n";
 
-// Unset until a real GA4 property exists — see VITE_GA_MEASUREMENT_ID in .env.
-// The loader below is a no-op whenever this is empty, so it's safe to ship ahead of time.
-const GA_MEASUREMENT_ID = import.meta.env.VITE_GA_MEASUREMENT_ID as string | undefined;
+const DEFAULT_TITLE = "Architecture Trips Guided by Architects | Artchitectours";
+const DEFAULT_DESCRIPTION =
+  "Architecture trips curated and guided by architects: scheduled group departures and tailor-made itineraries to the world's key buildings, studios and cities.";
 
 const TRIP_RELATED_EVENTS = new Set([
-  "trip.created", "trip.updated", "trip.deleted",
-  "booking.created", "booking.updated",
-  "payment.completed", "invoice.created",
-  "destination.created", "destination.updated", "destination.deleted",
-  "review.created", "review.updated", "review.deleted",
+  "trip.created",
+  "trip.updated",
+  "trip.deleted",
+  "booking.created",
+  "booking.updated",
+  "payment.completed",
+  "invoice.created",
+  "destination.created",
+  "destination.updated",
+  "destination.deleted",
+  "review.created",
+  "review.updated",
+  "review.deleted",
   "availability.updated",
+  "mot.updated",
+  "mot_trip.updated",
+  "mot_booking.created",
 ]);
 
 function NotFoundComponent() {
@@ -49,7 +73,7 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
   console.error(error);
   const router = useRouter();
   useEffect(() => {
@@ -88,63 +112,87 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
 }
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: ({ matches }) => ({
-    meta: [
-      { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Artchitectours — Travel: Live the Architecture Worldwide" },
-      {
-        name: "description",
-        content:
-          "Artchitectours is a travel agency specialized in architectural trips, curated by architects. Explore scheduled and proposed tours worldwide.",
-      },
-      { name: "author", content: "Artchitectours" },
-      { property: "og:title", content: "Artchitectours — Travel: Live the Architecture Worldwide" },
-      {
-        property: "og:description",
-        content:
-          "Artchitectours is a travel agency specialized in architectural trips, curated by architects. Explore scheduled and proposed tours worldwide.",
-      },
-      { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "Artchitectours" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "Artchitectours — Travel: Live the Architecture Worldwide" },
-      {
-        name: "twitter:description",
-        content:
-          "Artchitectours is a travel agency specialized in architectural trips, curated by architects. Explore scheduled and proposed tours worldwide.",
-      },
-      {
-        property: "og:image",
-        content:
-          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/6d4823fe-69d5-4579-8499-48d13e4219de/id-preview-cb318c79--252dc9de-1cf8-478a-8a5f-d71fba941271.lovable.app-1783427817900.png",
-      },
-      {
-        name: "twitter:image",
-        content:
-          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/6d4823fe-69d5-4579-8499-48d13e4219de/id-preview-cb318c79--252dc9de-1cf8-478a-8a5f-d71fba941271.lovable.app-1783427817900.png",
-      },
-    ],
-    links: [
-      {
-        rel: "stylesheet",
-        href: appCss,
-      },
-      { rel: "canonical", href: canonicalUrl(matches[matches.length - 1]?.pathname ?? "/") },
-      { rel: "icon", href: "/favicon.ico", sizes: "any" },
-      { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png" },
-      { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png" },
-      { rel: "icon", type: "image/png", sizes: "192x192", href: "/favicon-192x192.png" },
-      { rel: "icon", type: "image/png", sizes: "512x512", href: "/favicon-512x512.png" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&display=swap",
-      },
-    ],
-  }),
+  // Colour palette (client comments 27/10 #2.1): Admin → Content → Global
+  // Header → Colour palette, or ?palette=… to preview. Read once per visit.
+  loaderDeps: ({ search }) => ({ palette: (search as { palette?: string }).palette }),
+  staleTime: Infinity,
+  // Also, server-side so the first HTML already has them (client 05/12):
+  //  - the main menu of Admin → Content → Global Header, in this site's
+  //    language (#9 — it used to be fetched in the browser, so the built-in
+  //    menu flashed first);
+  //  - the Admin → SEO overrides (#16), installed for buildHead() in head().
+  loader: async ({ deps }) => {
+    const lang = cmsLang();
+    const [page, langPage, seo] = await Promise.all([
+      fetchCmsPage("global-header", "ENG").catch(() => undefined),
+      lang === "ENG"
+        ? Promise.resolve(undefined)
+        : fetchCmsPage("global-header", lang).catch(() => undefined),
+      fetchSeoOverrides(lang).catch((): SeoOverrideMap => ({})),
+    ]);
+    const menu = parseMainMenu(
+      getCmsSection(lang === "ENG" ? page : langPage, "main_menu")?.items,
+    );
+    const theme = getCmsSection(page, "theme");
+    let mirrored: unknown;
+    try {
+      mirrored = theme?.mediaJson ? JSON.parse(theme.mediaJson)?.palette : undefined;
+    } catch {
+      mirrored = undefined;
+    }
+    const preview = (deps as { palette?: string }).palette;
+    return { palette: resolvePalette(preview, mirrored || theme?.title), menu, seo: seo ?? {} };
+  },
+  head: ({ matches, loaderData }) => {
+    // Runs before every child route's head() (server render and hydration),
+    // so their buildHead() calls see the Admin → SEO overrides.
+    setSeoOverrides((loaderData as { seo?: SeoOverrideMap } | undefined)?.seo);
+    // A 404 (unknown URL or a loader that threw notFound) must never be indexed.
+    const isNotFound = matches.some(
+      (m) => m.status === "notFound" || (m as { globalNotFound?: boolean }).globalNotFound,
+    );
+    // Site-wide defaults. Child routes override title/meta by name/property
+    // (TanStack keeps the deepest match); <link> tags are concatenated, so the
+    // canonical is NOT emitted here — every indexable route sets its own.
+    const seo = buildHead({
+      title: isNotFound ? "Page not found | Artchitectours" : DEFAULT_TITLE,
+      rawTitle: true,
+      noindex: isNotFound,
+      description: DEFAULT_DESCRIPTION,
+      path: "/",
+      // Site-wide defaults only; each route's own head applies its override.
+      overridePath: false,
+      jsonLd: graphJsonLd([organizationJsonLd(), websiteJsonLd()]),
+    });
+    // Same page on the English / Spanish / French deployments (client 25/11 #2.17).
+    const leafPath = (matches[matches.length - 1] as { pathname?: string } | undefined)?.pathname;
+    const alternates = isNotFound ? [] : hreflangLinks(leafPath || "/");
+    return {
+      meta: [
+        { charSet: "utf-8" },
+        { name: "viewport", content: "width=device-width, initial-scale=1" },
+        { name: "author", content: "Artchitectours" },
+        ...seo.meta.filter((m) => m.property !== "og:url"),
+      ],
+      links: [
+        { rel: "stylesheet", href: appCss },
+        { rel: "icon", href: "/favicon.ico", sizes: "any" },
+        { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32x32.png" },
+        { rel: "icon", type: "image/png", sizes: "16x16", href: "/favicon-16x16.png" },
+        { rel: "icon", type: "image/png", sizes: "192x192", href: "/favicon-192x192.png" },
+        { rel: "icon", type: "image/png", sizes: "512x512", href: "/favicon-512x512.png" },
+        { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+        { rel: "preconnect", href: "https://fonts.googleapis.com" },
+        { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+        {
+          rel: "stylesheet",
+          href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700;800&display=swap",
+        },
+        ...alternates,
+      ],
+      scripts: seo.scripts,
+    };
+  },
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
@@ -152,8 +200,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  const palette = usePalette();
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={getSiteLang()} data-palette={palette} suppressHydrationWarning>
       <head suppressHydrationWarning>
         <HeadContent />
       </head>
@@ -180,41 +229,28 @@ function RootComponent() {
     });
   }, [router]);
 
-  // GA4 is initialized with send_page_view:false, so client-side route changes
-  // (which don't trigger a full page load) need an explicit page_view per navigation.
+  // SEO-21: GA4 loads only after consent and is configured with
+  // send_page_view:false, so exactly one page_view is sent per navigation
+  // (initial load included).
   useEffect(() => {
-    if (!GA_MEASUREMENT_ID) return;
-    return router.subscribe("onResolved", () => {
-      (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag?.("event", "page_view", {
-        page_path: window.location.pathname + window.location.search,
-        page_location: window.location.href,
-        page_title: document.title,
-      });
+    const send = () => trackPageView(window.location.pathname, window.location.search);
+    loadAnalytics();
+    send();
+    const offConsent = onConsentChange((state) => {
+      if (state === "granted") send();
     });
+    const offRouter = router.subscribe("onResolved", send);
+    return () => {
+      offConsent();
+      offRouter();
+    };
   }, [router]);
 
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Structured data describing the business entity, present on every page so
-          Search Engines and LLMs can attribute and cite Artchitectours reliably. */}
-      <script
-        type="application/ld+json"
-        suppressHydrationWarning
-        dangerouslySetInnerHTML={{ __html: JSON.stringify([ORGANIZATION_SCHEMA, WEBSITE_SCHEMA]) }}
-      />
-      {GA_MEASUREMENT_ID && (
-        <>
-          <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} suppressHydrationWarning />
-          <script
-            suppressHydrationWarning
-            dangerouslySetInnerHTML={{
-              __html: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=gtag;gtag('js',new Date());gtag('config','${GA_MEASUREMENT_ID}',{send_page_view:false});`,
-            }}
-          />
-        </>
-      )}
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
+      <ConsentBanner />
     </QueryClientProvider>
   );
 }
